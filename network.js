@@ -9,12 +9,114 @@ async function downloadEngine(report){
   let done=0;
   const update=label=>report(label,done,total);
   update('下载引擎');
+  // Mirrors serve immutable copies. The local manifest authenticates every block.
+  const revision='85a31ec9ae8f92d8af7f813652d2e02d162f4fda';
+  const routes=[{name:'原站',base:new URL('./',location.href).href}];
+  if(location.hostname==='cycle-zhao.github.io'&&location.pathname.startsWith('/limbus-duel/')){
+    for(const name of ['Gcore','Fastly']){
+      routes.push({name,base:'https://'+name.toLowerCase()+'.jsdelivr.net/gh/Cycle-Zhao/limbus-duel@'+revision+'/'});
+    }
+  }
+  for(const route of routes)Object.assign(route,{rate:0,active:0,tried:false,until:0});
+  const progress=new Map();
+  function showRoute(label){
+    report(label,done+[...progress.values()].reduce((a,b)=>a+b,0),total);
+  }
+  async function verified(bytes,key){
+    const hash=await crypto.subtle.digest('SHA-256',bytes);
+    return Array.from(new Uint8Array(hash),n=>n.toString(16).padStart(2,'0')).join('')===key;
+  }
+  function best(used){
+    const available=routes.filter(r=>!used.has(r));
+    const score=r=>r.until>Date.now()?-1:!r.tried?Infinity:(r.rate||50000)/(1+r.active);
+    return available.sort((a,b)=>score(b)-score(a))[0];
+  }
+  // Probe with different real blocks. Only race a second copy if the first stalls or lags.
+  async function fetchBlock(key,size,partial){
+    const used=new Set(),pending=new Set();
+    let closed=false;
+    async function attempt(route){
+      const controller=new AbortController();
+      pending.add(controller);used.add(route);route.tried=true;route.active++;
+      let timer,offset=0;
+      const start=performance.now(),bytes=new Uint8Array(size);
+      const refresh=()=>{clearTimeout(timer);timer=setTimeout(()=>controller.abort(),9000)};
+      try{
+        refresh();
+        const res=await fetch(route.base+'chunks/'+key+'.bin',{signal:controller.signal,credentials:'omit',referrerPolicy:'no-referrer'});
+        if(!res.ok)throw Error('HTTP '+res.status);
+        const reader=res.body.getReader();
+        for(;;){
+          const part=await reader.read();
+          if(closed)throw Error('已切换线路');
+          if(part.done)break;
+          bytes.set(part.value,offset);offset+=part.value.length;refresh();
+          if(offset>(progress.get(key)||0)){
+            progress.set(key,offset);
+            showRoute('下载引擎 · '+route.name);
+          }
+        }
+        if(offset!==size||!await verified(bytes,key))throw Error('引擎分块校验失败');
+        const speed=size*1000/Math.max(1,performance.now()-start);
+        route.rate=route.rate?route.rate*.4+speed*.6:speed;
+        return {bytes,route};
+      }catch(e){
+        if(!closed){
+          route.until=Date.now()+20000;
+          if(route===routes[0]&&offset<size)partial.data=bytes.subarray(0,offset);
+        }
+        throw e;
+      }finally{
+        clearTimeout(timer);pending.delete(controller);controller.abort();route.active--;
+      }
+    }
+    let hedge;
+    try{
+      const first=best(used);
+      const primary=attempt(first);
+      if(routes.length===1)return await primary;
+      const alternate=new Promise((resolve,reject)=>{
+        function launch(){
+          clearTimeout(hedge);
+          if(closed||used.size>1)return;
+          const next=best(used);
+          if(next.until>Date.now()&&first.until<=Date.now())return reject(Error('备用线路冷却中'));
+          showRoute('切换线路 · '+next.name);
+          attempt(next).then(resolve,reject);
+        }
+        hedge=setTimeout(launch,4500);
+        primary.catch(launch);
+      });
+      try{return await Promise.any([primary,alternate])}
+      catch(e){
+        const last=best(used);
+        if(!last||last.until>Date.now())throw e;
+        return await attempt(last);
+      }
+    }finally{
+      closed=true;clearTimeout(hedge);
+      for(const controller of pending)controller.abort();
+      progress.delete(key);
+    }
+  }
   async function worker(){
     while(queue.length){
       const [key,size]=queue.shift(), url=new URL('chunks/'+key+'.bin',location.href);
+      const cached=cache&&await cache.match(url).then(r=>r?.arrayBuffer()).catch(()=>null);
+      if(cached?.byteLength===size&&await verified(cached,key)){
+        blocks.set(key,new Uint8Array(cached));done+=size;showRoute('读取缓存');continue;
+      }
+      const partial={};
+      try{
+        const result=await fetchBlock(key,size,partial);
+        blocks.set(key,result.bytes);done+=size;showRoute('下载引擎 · '+result.route.name);
+        if(cache)await cache.put(url,new Response(result.bytes)).catch(()=>{});
+        continue;
+      }catch{showRoute('小文件补载')}
       const bytes=new Uint8Array(size);
-      let offset=0;
-      for(let attempt=0;attempt<3;attempt++){
+      let offset=partial.data?.length||0;
+      if(offset)bytes.set(partial.data);
+      for(let attempt=1;attempt<3;attempt++){
         const controller=new AbortController();
         let timer;
         const watchdog=()=>{
@@ -23,7 +125,6 @@ async function downloadEngine(report){
         };
         try{
           watchdog();
-          const hit=!attempt&&cache&&await cache.match(url).catch(()=>null);
           // Reuse complete ranges after a broken connection.
           offset=offset>=size?0:Math.floor(offset/65536)*65536;
           if(attempt===1){
@@ -39,7 +140,7 @@ async function downloadEngine(report){
           while(offset<size){
             const end=attempt?Math.min(size,offset+131072):size;
             const headers=attempt?{Range:'bytes='+offset+'-'+(end-1)}:{};
-            const res=hit||await fetch(url,{headers,signal:controller.signal,cache:attempt?'reload':'default'});
+            const res=await fetch(url,{headers,signal:controller.signal,cache:attempt?'reload':'default'});
             if(!res.ok)throw Error('HTTP '+res.status);
             if(res.status===200)offset=0;
             const before=offset,reader=res.body.getReader();
@@ -55,8 +156,8 @@ async function downloadEngine(report){
           if(offset!==size||Array.from(new Uint8Array(hash),n=>n.toString(16).padStart(2,'0')).join('')!==key)
             throw Error('分块校验失败');
           blocks.set(key,bytes);done+=size;
-          update(hit?'读取缓存':'下载引擎');
-          if(cache&&!hit)await cache.put(url,new Response(bytes)).catch(()=>{});
+          showRoute('下载引擎 · 原站');
+          if(cache)await cache.put(url,new Response(bytes)).catch(()=>{});
           break;
         }catch(e){
           controller.abort();
