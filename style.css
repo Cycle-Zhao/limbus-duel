@@ -91,3 +91,7 @@ dl{display:grid;grid-template-columns:1fr 1.6fr;font-size:14px}dd{margin:0}dt{co
 }
 @media(max-height:520px) and (orientation:landscape){body.playing header{display:none}body.playing{--bar:0px}#stage{width:min(100vw,calc((100dvh - 65px)*4 / 3))}#battle{gap:6px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+#quality{font-size:13px;font-weight:600;padding:0 10px;white-space:nowrap}
+#quality[aria-pressed=true]{color:#ffda92;border-color:#c78a42;background:#432a17}
+@media(max-width:520px){#quality{font-size:12px;padding:0 5px}.brand .seal{display:none}}
+@media(max-width:375px){.brand span{display:none}nav{gap:3px}}

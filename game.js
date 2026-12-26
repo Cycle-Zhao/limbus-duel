@@ -15,6 +15,8 @@ function message(s,ms=2200){
 }
 function show(name){
   view=name;
+  if($('quality'))$('quality').hidden=!window.isSecureContext||typeof Units==='undefined'||!Units.enabled||!['modes','draft'].includes(view);
+  if(name==='modes'&&typeof Units!=='undefined')Units.preview([]);
   for(const id of ['modes','draft','loading','battle'])$(id).hidden=name!==id;
   document.body.classList.toggle('playing',name==='battle');
   $('toast').hidden=true;
@@ -30,6 +32,22 @@ function reportBoot(label,done,total){
     if(total)$('progress').value=done/total;
     else $('progress').removeAttribute('value');
   }
+}
+if(typeof Units!=='undefined'&&Units.enabled&&$('quality')){
+  const btn=$('quality');
+  function renderQuality(){
+    btn.hidden=false;
+    btn.textContent=Units.low?'低画质':'原画质';
+    btn.setAttribute('aria-pressed',String(Units.low));
+    btn.title=Units.low?'已开启低分辨率，点击切换原画质':'点击开启低分辨率，节省战斗图片流量';
+  }
+  btn.onclick=()=>{
+    if(!['modes','draft'].includes(view))return;
+    Units.toggle();renderQuality();
+    if(view==='draft'&&Engine.api.frame)Units.preview(Engine.needed(slots));
+    message(Units.low?'低分辨率已开启 · 战斗图片宽高减半':'已恢复原画质');
+  };
+  renderQuality();
 }
 function ensure(){
   if(!boot)boot=Engine.init(reportBoot).catch(e=>{bootError=e;console.error(e);boot=null;return false}).then(v=>v!==false);
@@ -57,6 +75,7 @@ function enter(){
     $('random').disabled=true;
     $('random').textContent=engineStatus||'引擎载入中…';
     ensure().then(ok=>{
+      if(ok&&view==='draft'&&typeof Units!=='undefined')Units.preview(Engine.needed(slots));
       $('random').disabled=false;
       $('random').innerHTML=icon('die')+'随机补满';
       if(!ok && view==='draft')message(bootError.message+'，点击随机补满重试',12000);
@@ -123,6 +142,7 @@ function updateDraft(){
     $('teams').append(row);
   }
   $('start').disabled=slots.includes(null);
+  if(typeof Units!=='undefined'&&Engine.api.frame)Units.preview(Engine.needed(slots));
 }
 $('random').onclick=async()=>{
   if(!Engine.api.frame){
@@ -151,6 +171,11 @@ async function start(){
     }
     $('random').innerHTML=icon('die')+'随机补满';
     await Engine.prepare({mode:mode.id,ids:slots,size,chain},(key,i,count)=>{
+      if(key==='bytes'){
+        $('progress').value=i/count;
+        $('loadName').textContent='角色素材 '+(i/1e6).toFixed(1)+' / '+(count/1e6).toFixed(1)+' MB';
+        return;
+      }
       $('progress').value=key==='start'?1:(i-1)/count;
       $('loadName').textContent=key==='start'?'准备入场':'载入'+(DATA.roster[key]?.name||'公共资源')+'　'+i+' / '+count;
     });

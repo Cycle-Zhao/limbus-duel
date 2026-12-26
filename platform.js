@@ -165,7 +165,7 @@ const Engine={
   async mount(entries){
     const fs=this.py.FS, paths=[], jobs=[];
     for(const [name,b64] of entries){
-      const bytes=decode(b64);
+      const bytes=typeof b64==='string'?decode(b64):b64;
       fs.mkdirTree(name.slice(0,name.lastIndexOf('/')));
       if(/\.(wav|ogg)$/i.test(name)){
         // Name lookup stays with GameWorld, the decoded samples live in Web Audio.
@@ -188,10 +188,15 @@ const Engine={
     await Promise.all(jobs);
     return paths;
   },
+  needed(ids){
+    const keys=new Set(['common',...ids.filter(Boolean)]);
+    if(keys.has('yisang_index_father')||keys.has('donquixote_index'))keys.add('prescript_fx');
+    return [...keys];
+  },
   async prepare(opt,report=()=>{}){
     const t=performance.now();
-    const needed=new Set(['common',...opt.ids]);
-    if(needed.has('yisang_index_father')||needed.has('donquixote_index'))needed.add('prescript_fx');
+    const needed=new Set(this.needed(opt.ids));
+    if(typeof Units!=='undefined')await Units.prepare([...needed],report);
     for(const [key,files] of this.packs){
       if(needed.has(key))continue;
       for(const name of files){
@@ -203,7 +208,7 @@ const Engine={
     for(const key of needed){
       report(key,++i,needed.size);
       if(this.packs.has(key))continue;
-      const files=await this.mount(await readPack(key));
+      const files=await this.mount(await (typeof Units==='undefined'?readPack(key):Units.unpack(key)));
       this.packs.set(key,files);
     }
     report('start',i,i);
