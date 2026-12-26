@@ -2,13 +2,10 @@
 const $=byId;
 const eventHost='https://limbus-play.zj080121.workers.dev'; // configured locally before release
 let loadTime=null;
-function recordPlay(event){
-  try{
-    if(!eventHost || location.origin!=='https://cycle-zhao.github.io' || !location.pathname.startsWith('/limbus-duel/'))return;
-    const ms=event==='battle'?Math.min(3600000,Math.round(performance.now()-loadTime)):0;
-    fetch(eventHost+'/event',{method:'POST',mode:'cors',credentials:'omit',referrerPolicy:'no-referrer',
-      redirect:'error',keepalive:true,body:event+','+ms}).catch(()=>{});
-  }catch{}
+let loadStage='engine';
+function recordPlay(event,more={}){
+  const ms=loadTime===null?0:Math.max(0,Math.min(3600000,Math.round(performance.now()-loadTime)));
+  Signals.send(event,{ms,stage:loadStage,...more});
 }
 const face=id=>'faces/'+id+'.png';
 const icon=s=>'<svg class="symbol"><use href="#'+s+'"/></svg>';
@@ -60,7 +57,7 @@ if(typeof Units!=='undefined'&&Units.enabled&&$('quality')){
   renderQuality();
 }
 function ensure(){
-  if(!boot)boot=Engine.init(reportBoot).catch(e=>{bootError=e;console.error(e);boot=null;return false}).then(v=>v!==false);
+  if(!boot)boot=Engine.init(reportBoot).catch(e=>{bootError=e;Signals.send("bootfail");console.error(e);boot=null;return false}).then(v=>v!==false);
   return boot;
 }
 function highlight(n){
@@ -82,7 +79,7 @@ function enter(){
   mode=DATA.modes[selected];size=mode.team_size;chain=false;slots=[];cursor=0;
   $('draftName').textContent=titles[selected]+' · 选择人格';
   resize(size);show('draft');recordPlay('draft');
-  if(!Engine.api.frame){
+  if(Engine.api.frame){$('random').disabled=false;$('random').innerHTML=icon('die')+'随机补满'}else{
     $('random').disabled=true;
     $('random').textContent=engineStatus||'引擎载入中…';
     ensure().then(ok=>{
@@ -168,7 +165,9 @@ $('random').onclick=async()=>{
   slots=JSON.parse(Engine.api.shuffle(JSON.stringify(slots)));updateDraft();
 };
 function failed(err){
-  recordPlay(loadTime===null?'crash':'fail');loadTime=null;
+  if(loadTime!==null)recordPlay('fail');
+  else if(view==='battle'){Desk.finish(false);recordPlay('crash')}
+  loadTime=null;
   console.error(err||'runtime unavailable');
   if(Engine.api.teardown)Engine.finish();
   show('draft');message('加载失败，请检查网络后重试。'+(err?String(err).split('\n')[0]:''),8000);
@@ -191,7 +190,8 @@ async function start(){
   const {signal}=loadController=new AbortController();
   clearSlow();
   slowTimer=setTimeout(()=>{if(!signal.aborted&&view==='loading')$('slow').hidden=false},5000);
-  loadTime=performance.now();recordPlay('load');
+  loadStage='engine';loadTime=performance.now();recordPlay('load');
+  Desk.versus();
   show('loading');$('loadName').textContent=engineStatus||'正在启动战斗引擎';$('progress').removeAttribute('value');
   try{
     const ready=await ensure();
@@ -201,8 +201,10 @@ async function start(){
       return failed(bootError);
     }
     $('random').innerHTML=icon('die')+'随机补满';
+    loadStage='assets';
     await Engine.prepare({mode:mode.id,ids:[...slots],size,chain},(key,i,count)=>{
       if(signal.aborted)return;
+      loadStage=key==='audio'?'audio':key==='bytes'?'assets':key==='start'?'start':'decode';
       if(key==='audio'){$('loadName').textContent='准备战斗音效';$('progress').removeAttribute('value');return}
       if(key==='bytes'){
         $('progress').value=i/count;
@@ -218,7 +220,8 @@ async function start(){
     if(AudioBus.player&&!AudioBus.player.paused)AudioBus.player.restart().catch(console.warn);
     if(document.hidden)setPause(true);
     Engine.tick(0,60);
-    recordPlay('battle');loadTime=null;
+    Desk.begin();
+    recordPlay('battle',Desk.entry());loadTime=null;
     last=stamp=performance.now();frames=0;
     request=requestAnimationFrame(loop);
   }catch(e){if(!signal.aborted)failed(e)}
@@ -227,7 +230,8 @@ async function start(){
 $('start').onclick=start;
 function leave(winner){
   if(view!=='battle')return;
-  recordPlay(winner?'end':'exit');
+  const summary=Desk.finish(!!winner);
+  recordPlay(winner?'end':'exit',summary);
   cancelAnimationFrame(request);Engine.finish();show('draft');
   if(winner)message(winner==='平局'?'平局':winner+' 获胜',2600);
 }
@@ -244,13 +248,13 @@ function loop(t){
         frames++;
         if(winner)return leave(winner);
       }
-      if(t-stamp>=1000){fps=Math.round(frames*1000/(t-stamp));frames=0;stamp=t;$('fps').textContent=fps+' FPS'}
+      if(t-stamp>=1000){fps=Math.round(frames*1000/(t-stamp));frames=0;stamp=t;Desk.performanceHint(fps);$('fps').textContent=fps+' FPS'}
     }
     request=requestAnimationFrame(loop);
   }catch(e){failed(e)}
 }
 function setPause(on){
-  paused=on;last=stamp=performance.now();accumulator=frames=0;
+  Desk.pause(on);paused=on;last=stamp=performance.now();accumulator=frames=0;
   $('pauseOverlay').hidden=!on;$('pause').textContent=on?'继续':'暂停';
   if(on){$('skillBar').hidden=true;AudioBus.ctx?.suspend().catch(console.warn)}
   else AudioBus.unlock();
@@ -261,10 +265,12 @@ function command(code){
   if(code==='KeyH')return $('guide').click();
   if(code==='Space')return setPause(!paused);
   if(paused&&code!=='KeyR')return;
-  if(code==='KeyR'){AudioBus.halt();setPause(false)}
+  if(code==='KeyR'){Desk.finish(false);AudioBus.halt();setPause(false)}
   const auto=Engine.api.command(code);
+  if(code==='KeyR'){Desk.begin(true);recordPlay('rematch',Desk.entry())}
+  if(code==='KeyM'||code==='KeyR')Desk.manual=!auto;
   $('auto').textContent=auto?'自动战斗':'手动施放';
-  if(code==='KeyM')$('skillBar').hidden=auto;
+  if(code==='KeyM'||code==='KeyR')$('skillBar').hidden=auto;
 }
 $('exit').onclick=()=>leave();
 $('pause').onclick=$('resume').onclick=()=>command('Space');
@@ -278,7 +284,11 @@ for(const [i,key] of [...'1234589076'].entries()){
 document.addEventListener('visibilitychange',()=>{if(view==='battle'&&document.hidden)setPause(true)});
 $('guide').onclick=()=>{if(view==='battle'&&!paused)setPause(true);$('help').showModal()};
 $('full').onclick=async()=>{
-  try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}
+  if(document.fullscreenElement&&screen.orientation?.unlock)try{screen.orientation.unlock()}catch{}
+  try{if(document.fullscreenElement)await document.exitFullscreen();else {
+    await document.documentElement.requestFullscreen();
+    if(view==='battle'&&matchMedia('(pointer:coarse)').matches)await screen.orientation?.lock?.('landscape').catch(()=>{});
+  }}
   catch{message('当前浏览器无法进入全屏')}
 };
 $('sound').onclick=()=>{
@@ -316,7 +326,8 @@ if(typeof tracks!=='undefined')tracks.forEach(([name,url,bytes],i)=>{
     p.loop=true;p.volume=DATA.bgm.volume;p.muted=AudioBus.muted;
     const status=text=>{if(p===AudioBus.player)musicState(text+' · '+name,i)};
     const fail=()=>{if(p===AudioBus.player){stopMusic();musicState(name+' 加载失败，请点击重试')}};
-    p.onplaying=()=>status('正在循环播放');
+    let counted=false;
+    p.onplaying=()=>{status('正在循环播放');if(!counted&&p===AudioBus.player){counted=true;Signals.send('music',{track:i})}};
     p.onwaiting=()=>status('正在缓冲');
     p.onerror=fail;
     p.restart=()=>{p.currentTime=0;return p.play()};
@@ -326,7 +337,7 @@ if(typeof tracks!=='undefined')tracks.forEach(([name,url,bytes],i)=>{
 });
 window.addEventListener('pointerdown',()=>{if(view!=='battle'||!paused)AudioBus.unlock()},{capture:true});
 window.addEventListener('keydown',e=>{
-  if(e.ctrlKey||e.altKey||e.metaKey||$('help').open||musicMenu.open||e.target.closest('a'))return;
+  if(e.ctrlKey||e.altKey||e.metaKey||document.querySelector('dialog[open]')||e.target.closest('a'))return;
   const k=e.code;
   if(view!=='battle'||!paused)AudioBus.unlock();
   if(view==='loading'&&k==='Escape')return $('cancelLoad').click();
@@ -337,7 +348,7 @@ window.addEventListener('keydown',e=>{
   }else if(view==='modes'){
     if(['ArrowRight','ArrowDown','KeyD','ArrowLeft','ArrowUp','KeyA'].includes(k)){
       e.preventDefault();highlight(selected+(['ArrowRight','ArrowDown','KeyD'].includes(k)?1:-1));$('choices').children[selected].focus();
-    }else if(k==='Enter'&&!e.repeat&&!e.target.closest('nav')){e.preventDefault();enter()}
+    }else if(k==='Enter'&&!e.repeat&&!e.target.closest('nav,#profileBtn,#cacheBtn')){e.preventDefault();enter()}
   }else if(view==='draft'){
     if(k==='Escape')show('modes');
     if(k.startsWith('Arrow')){

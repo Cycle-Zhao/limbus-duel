@@ -65,9 +65,11 @@ async function downloadEngine(report){
         if(offset!==size||!await verified(bytes,key))throw Error('引擎分块校验失败');
         const speed=size*1000/Math.max(1,performance.now()-start);
         route.rate=route.rate?route.rate*.4+speed*.6:speed;
+        window.Signals?.route(route.name,true);
         return {bytes,route};
       }catch(e){
         if(!closed&&!signal?.aborted){
+          window.Signals?.route(route.name,false);
           route.until=Date.now()+20000;
           if(route===routes[0]&&offset<size)partial.data=bytes.subarray(0,offset);
         }
@@ -176,12 +178,14 @@ async function downloadEngine(report){
           const hash=await crypto.subtle.digest('SHA-256',bytes);
           if(offset!==size||Array.from(new Uint8Array(hash),n=>n.toString(16).padStart(2,'0')).join('')!==key)
             throw Error('分块校验失败');
+          window.Signals?.route(attempt===1?'小块':'分段',true);
           blocks.set(key,bytes);done+=size;
           showRoute('下载引擎 · 原站');
           if(cache)await cache.put(url,new Response(bytes)).catch(()=>{});
           break;
         }catch(e){
           controller.abort();
+          window.Signals?.route(attempt===1?'小块':'分段',false);
           if(attempt===2){console.warn('分块失败',key,e);break}
           update('补下第 '+(Object.values(engineChunks).flat().findIndex(p=>p[0]===key)+1)+' 块 · '+(attempt+1)+'/2');
           await new Promise(r=>setTimeout(r,500*(attempt+1)));

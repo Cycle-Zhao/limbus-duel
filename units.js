@@ -28,7 +28,7 @@ const Units=(()=>{
     for(let attempt=0;attempt<3;attempt++){
       const stop=new AbortController();
       job.controllers?.add(stop);
-      let clock;
+      let clock,direct=null;
       const reset=()=>{clearTimeout(clock);clock=setTimeout(()=>stop.abort(),15000)};
       try{
         reset();
@@ -41,6 +41,7 @@ const Units=(()=>{
           offset=size;
         }
         if(attempt===1&&job.folder==='fast/'){
+            direct='小块';
             while(offset<size){
               const part=await fetch('rescue/'+hash+'-'+(offset/65536)+'.dat',{signal:stop.signal});
               if(!part.ok)throw Error('HTTP '+part.status);
@@ -53,6 +54,7 @@ const Units=(()=>{
           while(offset<size){
           const end=attempt?Math.min(offset+131072,size):size;
           const headers=attempt?{Range:'bytes='+offset+'-'+(end-1)}:{};
+          if(!hit)direct=attempt?'分段':'原站';
           const res=hit||await fetch(url,{signal:stop.signal,headers,cache:attempt?'reload':'default'});
           if(!res.ok)throw Error('HTTP '+res.status);
           if(res.status===200)offset=0;
@@ -66,10 +68,11 @@ const Units=(()=>{
         }
         const digest=await crypto.subtle.digest('SHA-256',bytes);
         if(Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,'0')).join('')!==hash)throw Error('校验失败');
+        if(direct)window.Signals?.route(direct,true);
         job.done+=size;
         if(store&&!hit)await store.put(url,new Response(bytes)).catch(()=>{});
         return bytes;
-      }catch(e){error=e;stop.abort();if(job.cancelled)throw e}
+      }catch(e){error=e;stop.abort();if(job.cancelled)throw e;if(direct)window.Signals?.route(direct,false)}
       finally{clearTimeout(clock);job.controllers?.delete(stop)}
     }
     throw Error('资源下载失败 '+hash.slice(0,7)+' '+error.message);

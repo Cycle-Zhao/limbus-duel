@@ -1,0 +1,9 @@
+{
+ "id":"./","name":"LIMBUS 对决","short_name":"对决","lang":"zh-CN",
+ "start_url":"./","scope":"./","display":"standalone",
+ "background_color":"#100e0e","theme_color":"#181413",
+ "icons":[
+   {"src":"icon192.png","sizes":"192x192","type":"image/png"},
+   {"src":"icon512.png","sizes":"512x512","type":"image/png"}
+ ]
+}
