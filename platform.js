@@ -36,9 +36,9 @@ const AudioBus = {
     if(this.master)this.master.gain.value=value?0:1;
     if(this.player)this.player.muted=value;
   },
-  async sound(name,bytes){
+  async sound(name,bytes,current=()=>true){
     if(!this.ctx)return;
-    try{this.buffers.set(name,await this.ctx.decodeAudioData(bytes.buffer))}
+    try{const clip=await this.ctx.decodeAudioData(bytes.buffer);if(current())this.buffers.set(name,clip)}
     catch(e){this.errors.push(name);console.warn('无法解码',name,e)}
   },
   stop(i){
@@ -170,7 +170,7 @@ const Engine={
       if(/\.(wav|ogg)$/i.test(name)){
         // Name lookup stays with GameWorld, the decoded samples live in Web Audio.
         fs.writeFile(name,new Uint8Array());
-        jobs.push(AudioBus.sound(name,bytes));
+        if(bytes.length)jobs.push(AudioBus.sound(name,bytes));
       }else {
         fs.writeFile(name,bytes);
         if(name.endsWith('faust_shi_idle.png')){
@@ -231,6 +231,7 @@ const Engine={
     return winner;
   },
   finish(){
+    if(typeof Units!=='undefined')Units.stopAudio();
     this.api.teardown();AudioBus.halt();
   }
 };

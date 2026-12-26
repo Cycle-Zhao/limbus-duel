@@ -2,9 +2,13 @@ let unitIndex=fullUnits;
 // One queue shared by speculative selection and actual battle requests.
 const Units=(()=>{
   const enabled=location.protocol!=='file:'&&window.isSecureContext&&!!window.DecompressionStream;
-  let low=false;
-  try{low=enabled&&localStorage.getItem('limbus-low')==='1'}catch{}
-  unitIndex=low?liteUnits:fullUnits;
+  const levels=[fastUnits,fullUnits,liteUnits];
+  let level=enabled?0:1;
+  try{
+    const saved=localStorage.getItem('limbus-quality-v5');
+    if(enabled&&['0','1','2'].includes(saved))level=Number(saved);
+  }catch{}
+  unitIndex=levels[level];
   const cache=enabled&&window.caches?caches.open('limbus-units-v1').catch(()=>null):null;
   const jobs=new Map(),waiting=[];
   let running=0,timer;
@@ -19,16 +23,29 @@ const Units=(()=>{
   async function read(job,[hash,size]){
     const url=new URL(job.folder+hash+'.bin',location.href),store=await cache;
     let error;
+    const bytes=new Uint8Array(size);
+    let offset=0;
     for(let attempt=0;attempt<3;attempt++){
       const stop=new AbortController();
+      job.controllers?.add(stop);
       let clock;
       const reset=()=>{clearTimeout(clock);clock=setTimeout(()=>stop.abort(),15000)};
       try{
         reset();
         const hit=!attempt&&store&&await store.match(url).catch(()=>null);
-        const bytes=new Uint8Array(size);
-        let offset=0;
-        while(offset<size){
+        // Reuse complete ranges after a broken connection.
+        offset=offset>=size?0:Math.floor(offset/65536)*65536;
+        if(attempt===1&&job.folder==='fast/'){
+            while(offset<size){
+              const part=await fetch('rescue/'+hash+'-'+(offset/65536)+'.dat',{signal:stop.signal});
+              if(!part.ok)throw Error('HTTP '+part.status);
+              const piece=new Uint8Array(await part.arrayBuffer());
+              if(piece.length!==Math.min(65536,size-offset))throw Error('小文件不完整');
+              bytes.set(piece,offset);offset+=piece.length;
+              reset();
+            }
+          }
+          while(offset<size){
           const end=attempt?Math.min(offset+131072,size):size;
           const headers=attempt?{Range:'bytes='+offset+'-'+(end-1)}:{};
           const res=hit||await fetch(url,{signal:stop.signal,headers,cache:attempt?'reload':'default'});
@@ -47,14 +64,14 @@ const Units=(()=>{
         job.done+=size;
         if(store&&!hit)await store.put(url,new Response(bytes)).catch(()=>{});
         return bytes;
-      }catch(e){error=e;stop.abort()}
-      finally{clearTimeout(clock)}
+      }catch(e){error=e;stop.abort();if(job.controllers&&job!==audioJob)throw e}
+      finally{clearTimeout(clock);job.controllers?.delete(stop)}
     }
     throw Error('资源下载失败 '+hash.slice(0,7)+' '+error.message);
   }
   function schedule(id){
     if(jobs.has(id))return jobs.get(id);
-    const job={id,done:0,folder:low?'lite/':'units/'};
+    const job={id,done:0,folder:['fast/','units/','lite/'][level]};
     jobs.set(id,job);
     job.promise=Promise.all(unitIndex[id].map(part=>new Promise((resolve,reject)=>{
       waiting.push({job,resolve,reject,run:()=>read(job,part)});
@@ -113,7 +130,7 @@ const Units=(()=>{
       offset+=length;
     }
     jobs.delete(id);
-    if(low){
+    if(level!==1){
       // Restore the exact original canvas bounds before pygame reads its anchors.
       let cursor=0;
       async function restore(){
@@ -139,9 +156,45 @@ const Units=(()=>{
       Engine.py.FS.unlink(name);AudioBus.buffers.delete(name);
     }
     Engine.packs.clear();
-    low=!low;
-    unitIndex=low?liteUnits:fullUnits;
-    try{localStorage.setItem('limbus-low',low?'1':'0')}catch{}
+    level=(level+1)%levels.length;
+    unitIndex=levels[level];
+    try{localStorage.setItem('limbus-quality-v5',String(level))}catch{}
   }
-  return {preview,prepare,unpack,enabled,toggle,get low(){return low}};
+  // Only fetch blocks containing sounds. A failed sound never interrupts a match.
+  let audioJob;
+  function stopAudio(){
+    if(audioJob)for(const ctrl of audioJob.controllers)ctrl.abort();
+    audioJob=null;
+  }
+  async function streamAudio(ids){
+    stopAudio();
+    if(level!==0||!AudioBus.ctx||AudioBus.muted)return;
+    const job=audioJob={folder:'lite/',done:0,controllers:new Set()};
+    const stride=524288;
+    for(const id of ids){
+      const blocks=new Map();
+      for(const [name,start,size] of soundRanges[id]){
+        if(job!==audioJob)return;
+        if(AudioBus.buffers.has(name))continue;
+        try{
+          const bytes=new Uint8Array(size);
+          for(let pos=start;pos<start+size;){
+            const i=Math.floor(pos/stride);
+            if(!blocks.has(i)){
+              blocks.clear();
+              const compressed=await read(job,liteUnits[id][i]);
+              const stream=new Blob([compressed]).stream().pipeThrough(new DecompressionStream('gzip'));
+              blocks.set(i,new Uint8Array(await new Response(stream).arrayBuffer()));
+            }
+            if(job!==audioJob)return;
+            const slice=blocks.get(i).subarray(pos%stride,pos%stride+start+size-pos);
+            if(!slice.length)throw Error('音效数据不完整');
+            bytes.set(slice,pos-start);pos+=slice.length;
+          }
+          await AudioBus.sound(name,bytes,()=>job===audioJob);
+        }catch(e){if(job===audioJob)console.warn('跳过剩余音效',id,e);break}
+      }
+    }
+  }
+  return {preview,prepare,unpack,enabled,toggle,streamAudio,stopAudio,get low(){return level===2},get level(){return level}};
 })();

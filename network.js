@@ -12,6 +12,8 @@ async function downloadEngine(report){
   async function worker(){
     while(queue.length){
       const [key,size]=queue.shift(), url=new URL('chunks/'+key+'.bin',location.href);
+      const bytes=new Uint8Array(size);
+      let offset=0;
       for(let attempt=0;attempt<3;attempt++){
         const controller=new AbortController();
         let timer;
@@ -22,8 +24,18 @@ async function downloadEngine(report){
         try{
           watchdog();
           const hit=!attempt&&cache&&await cache.match(url).catch(()=>null);
-          const bytes=new Uint8Array(size);
-          let offset=0;
+          // Reuse complete ranges after a broken connection.
+          offset=offset>=size?0:Math.floor(offset/65536)*65536;
+          if(attempt===1){
+            while(offset<size){
+              const part=await fetch('rescue/'+key+'-'+(offset/65536)+'.dat',{signal:controller.signal});
+              if(!part.ok)throw Error('HTTP '+part.status);
+              const piece=new Uint8Array(await part.arrayBuffer());
+              if(piece.length!==Math.min(65536,size-offset))throw Error('小文件不完整');
+              bytes.set(piece,offset);offset+=piece.length;
+              watchdog();
+            }
+          }
           while(offset<size){
             const end=attempt?Math.min(size,offset+131072):size;
             const headers=attempt?{Range:'bytes='+offset+'-'+(end-1)}:{};

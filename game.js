@@ -37,15 +37,15 @@ if(typeof Units!=='undefined'&&Units.enabled&&$('quality')){
   const btn=$('quality');
   function renderQuality(){
     btn.hidden=false;
-    btn.textContent=Units.low?'低画质':'原画质';
-    btn.setAttribute('aria-pressed',String(Units.low));
-    btn.title=Units.low?'已开启低分辨率，点击切换原画质':'点击开启低分辨率，节省战斗图片流量';
+    btn.textContent=['极速','原画质','低画质'][Units.level];
+    btn.setAttribute('aria-pressed',String(Units.level!==1));
+    btn.title=['极速 · 音效开战后加载，点击切换原画质','点击切换低画质','点击切换极速'][Units.level];
   }
   btn.onclick=()=>{
     if(!['modes','draft'].includes(view))return;
     Units.toggle();renderQuality();
-    if(view==='draft'&&Engine.api.frame)Units.preview(Engine.needed(slots));
-    message(Units.low?'低分辨率已开启 · 战斗图片宽高减半':'已恢复原画质');
+    if(view==='draft')Units.preview(Engine.needed(slots));
+    message(['极速 · 开战后再下载音效','已恢复原画质','低画质 · 图片宽高减半'][Units.level]);
   };
   renderQuality();
 }
@@ -67,6 +67,7 @@ DATA.modes.forEach((m,i)=>{
   $('choices').append(card);
 });
 highlight(0);
+if(location.protocol!=='file:')ensure();
 function enter(){
   mode=DATA.modes[selected];size=mode.team_size;chain=false;slots=[];cursor=0;
   $('draftName').textContent=titles[selected]+' · 选择人格';
@@ -142,7 +143,7 @@ function updateDraft(){
     $('teams').append(row);
   }
   $('start').disabled=slots.includes(null);
-  if(typeof Units!=='undefined'&&Engine.api.frame)Units.preview(Engine.needed(slots));
+  if(typeof Units!=='undefined')Units.preview(Engine.needed(slots));
 }
 $('random').onclick=async()=>{
   if(!Engine.api.frame){
@@ -183,7 +184,8 @@ async function start(){
     show('battle');setPause(false);$('fps').textContent='';fps=60;
     if(AudioBus.player&&!AudioBus.player.paused)AudioBus.player.restart().catch(console.warn);
     if(document.hidden)setPause(true);
-    Engine.tick(0,60);last=stamp=performance.now();frames=0;
+    Engine.tick(0,60);
+    if(typeof Units!=='undefined')Units.streamAudio(Engine.needed(slots));last=stamp=performance.now();frames=0;
     request=requestAnimationFrame(loop);
   }catch(e){failed(e)}
 }
@@ -244,6 +246,9 @@ $('full').onclick=async()=>{
 };
 $('sound').onclick=()=>{
   AudioBus.setMute(!AudioBus.muted);$('sound').classList.toggle('muted',AudioBus.muted);
+  if(view==='battle'&&typeof Units!=='undefined'){
+    if(AudioBus.muted)Units.stopAudio();else Units.streamAudio(Engine.needed(slots));
+  }
   $('sound').title=AudioBus.muted?'取消静音':'静音';$('sound').setAttribute('aria-label',$('sound').title);
 };
 $('bgm').onclick=async()=>{
