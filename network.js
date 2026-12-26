@@ -18,6 +18,9 @@ async function downloadEngine(report){
     }
   }
   for(const route of routes)Object.assign(route,{rate:0,active:0,tried:false,until:0});
+  // Keep the proxy out of normal route selection and speed races.
+  const backup={name:'GH-Proxy',rate:0,active:0,until:0,
+    base:'https://gh-proxy.com/https://raw.githubusercontent.com/Cycle-Zhao/limbus-duel/03bdacdbd226306459ed97cb8667d62300d38a0b/'};
   const progress=new Map();
   function showRoute(label){
     report(label,done+[...progress.values()].reduce((a,b)=>a+b,0),total);
@@ -39,9 +42,10 @@ async function downloadEngine(report){
     async function attempt(route){
       const controller=new AbortController();
       pending.add(controller);used.add(route);route.tried=true;route.active++;
+      const limit=route===backup?setTimeout(()=>controller.abort(),22000):null;
       let timer,offset=0;
       const start=performance.now(),bytes=new Uint8Array(size);
-      const refresh=()=>{clearTimeout(timer);timer=setTimeout(()=>controller.abort(),9000)};
+      const refresh=()=>{clearTimeout(timer);timer=setTimeout(()=>controller.abort(),route===backup?18000:9000)};
       try{
         refresh();
         const base=folder==='effects/'?route.base.replace('@'+revision+'/', '@main/'):route.base;
@@ -69,7 +73,7 @@ async function downloadEngine(report){
         }
         throw e;
       }finally{
-        clearTimeout(timer);pending.delete(controller);controller.abort();route.active--;
+        clearTimeout(limit);clearTimeout(timer);pending.delete(controller);controller.abort();route.active--;
       }
     }
     const cancel=()=>{for(const ctrl of pending)ctrl.abort()};
@@ -96,8 +100,17 @@ async function downloadEngine(report){
       try{return await Promise.any([primary,alternate])}
       catch(e){
         const last=best(used);
-        if(signal?.aborted||!last||last.until>Date.now())throw e;
-        return await attempt(last);
+        signal?.throwIfAborted();
+        if(last&&last.until<=Date.now())try{return await attempt(last)}
+        catch{signal?.throwIfAborted()}
+        if(backup.until>Date.now()||backup.active>=2)throw e;
+        if(engine)showRoute('备用线路 · '+backup.name);
+        try{return await attempt(backup)}
+        catch{
+          signal?.throwIfAborted();
+          if(engine)showRoute('回退原站');
+          return await attempt(routes[0]);
+        }
       }
     }finally{
       closed=true;clearTimeout(hedge);
