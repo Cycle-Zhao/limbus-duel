@@ -50,7 +50,7 @@ if(typeof Units!=='undefined'&&Units.enabled&&$('quality')){
   }
   btn.onclick=()=>{
     if(!['modes','draft'].includes(view))return;
-    Units.toggle();renderQuality();
+    Units.toggle();renderQuality();Signals.trace('quality',{q:Units.level});
     if(view==='draft')Units.preview(Engine.needed(slots));
     message(['极速 · 同步加载音效','已恢复原画质','低画质 · 图片宽高减半'][Units.level]);
   };
@@ -74,11 +74,12 @@ DATA.modes.forEach((m,i)=>{
   $('choices').append(card);
 });
 highlight(0);
+Signals.init();
 if(location.protocol!=='file:')ensure();
 function enter(){
   mode=DATA.modes[selected];size=mode.team_size;chain=false;slots=[];cursor=0;
   $('draftName').textContent=titles[selected]+' · 选择人格';
-  resize(size);show('draft');recordPlay('draft');
+  resize(size);show('draft');recordPlay('draft',{mode:mode.id});
   if(Engine.api.frame){$('random').disabled=false;$('random').innerHTML=icon('die')+'随机补满'}else{
     $('random').disabled=true;
     $('random').textContent=engineStatus||'引擎载入中…';
@@ -91,7 +92,7 @@ function enter(){
   }
 }
 $('enter').onclick=enter;
-$('back').onclick=()=>show('modes');
+$('back').onclick=()=>{Signals.trace('back');show('modes')};
 const boss=()=>mode.layout.startsWith('boss');
 const split=()=>chain?1:size;
 function resize(n,newChain=chain){
@@ -110,11 +111,12 @@ function resize(n,newChain=chain){
 }
 $('minus').onclick=()=>resize(size-1);$('plus').onclick=()=>resize(size+1);
 $('chain').onclick=()=>resize(chain?1:3,!chain);
-$('clear').onclick=()=>{slots.fill(null);active=0;updateDraft()};
+$('clear').onclick=()=>{Signals.trace('clear');slots.fill(null);active=0;updateDraft()};
 const order=[...DATA.order].sort((a,b)=>Number(DATA.exclude.includes(a))-Number(DATA.exclude.includes(b)));
 function nameOf(id){return id==='meursault'?'默尔索':DATA.roster[id].name}
 function choose(i){
   cursor=i;slots[active]=order[i];
+  Signals.trace('pick',{mode:chain?'chain':mode.id,ids:[DATA.order.indexOf(order[i])]});
   const next=slots.indexOf(null,active+1);
   active=next>=0?next:slots.includes(null)?slots.indexOf(null):(active+1)%slots.length;
   updateDraft();
@@ -163,6 +165,7 @@ $('random').onclick=async()=>{
   if(view!=='draft')return;
   if(!slots.includes(null))return message('阵容已满，可点击槽位替换人格');
   slots=JSON.parse(Engine.api.shuffle(JSON.stringify(slots)));updateDraft();
+  Signals.trace('random',{mode:chain?'chain':mode.id,ids:slots.map(id=>DATA.order.indexOf(id))});
 };
 function failed(err){
   if(loadTime!==null)recordPlay('fail');
@@ -199,7 +202,7 @@ async function start(){
   const {signal}=loadController=new AbortController();
   clearSlow();
   slowTimer=setTimeout(()=>{if(!signal.aborted&&view==='loading')$('slow').hidden=false},5000);
-  loadStage='engine';loadTime=performance.now();recordPlay('load');
+  loadStage='engine';loadTime=performance.now();recordPlay('load',{mode:chain?'chain':mode.id,q:Units.level,ids:slots.map(id=>DATA.order.indexOf(id))});
   Desk.versus();
   show('loading');$('loadName').textContent=engineStatus||'正在启动战斗引擎';$('progress').removeAttribute('value');
   try{

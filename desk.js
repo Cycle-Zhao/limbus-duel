@@ -173,7 +173,7 @@ world.events.subscribe('match_end', _web_end)
     p.games++;p.ms+=row.ms;p.peak=Math.max(p.peak,result.peak);
     if(side!=='X'){p.finished++;p.streak=side==='A'?p.streak+1:0;p.best=Math.max(p.best,p.streak)}
     row.side=side;p.history.unshift(row);p.history.length=Math.min(30,p.history.length);save();
-    return {duration:Math.min(row.ms,86400000),players:side==='X'?[]:participants};
+    return {side,duration:Math.min(row.ms,86400000),players:side==='X'?[]:participants};
   }
   function versus(){
     $('versusMode').textContent=(chain?'连续单挑':titles[selected])+'　/　'+['极速','原画质','低画质'][Units.level];
