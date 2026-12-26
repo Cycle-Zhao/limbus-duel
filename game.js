@@ -185,6 +185,15 @@ $('cancelLoad').onclick=()=>{
   if(typeof Units!=='undefined')Units.cancel();
   show('draft');
 };
+async function waitForLineup(signal){
+  // Wait only for the entrance, not the decorative slow portrait zoom.
+  const entrances=$('versus').getAnimations({subtree:true})
+    .filter(a=>a.animationName==='slideIn'||a.animationName==='stampVS');
+  await Promise.allSettled(entrances.map(a=>a.finished));
+  if(signal.aborted)return;
+  await new Promise(resolve=>requestAnimationFrame(resolve));
+  if(!signal.aborted)await new Promise(resolve=>setTimeout(resolve,1000));
+}
 async function start(){
   if(view!=='draft'||slots.includes(null))return;
   const {signal}=loadController=new AbortController();
@@ -194,6 +203,7 @@ async function start(){
   Desk.versus();
   show('loading');$('loadName').textContent=engineStatus||'正在启动战斗引擎';$('progress').removeAttribute('value');
   try{
+    const lineup=waitForLineup(signal);
     const ready=await ensure();
     if(signal.aborted)return;
     if(!ready){
@@ -213,7 +223,7 @@ async function start(){
       }
       $('progress').value=key==='start'?1:(i-1)/count;
       $('loadName').textContent=key==='start'?'准备入场':'载入'+(DATA.roster[key]?.name||'公共资源')+'　'+i+' / '+count;
-    },signal);
+    },signal,lineup);
     if(signal.aborted)return;
     $('auto').textContent='自动战斗';$('skillBar').hidden=true;
     show('battle');setPause(false);$('fps').textContent='';fps=60;

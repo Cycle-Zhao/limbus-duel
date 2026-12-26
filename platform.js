@@ -224,7 +224,7 @@ pg.image.load = browser_sprite
     if(keys.has('yisang_index_father')||keys.has('donquixote_index'))keys.add('prescript_fx');
     return [...keys];
   },
-  async prepare(opt,report=()=>{},signal){
+  async prepare(opt,report=()=>{},signal,lineup){
     const t=performance.now();
     signal?.throwIfAborted();
     const needed=new Set(this.needed(opt.ids));
@@ -255,6 +255,7 @@ pg.image.load = browser_sprite
       this.packs.set(key,files);
     }
     report('start',i,i);
+    if(lineup)await lineup;
     await nextPaint();
     signal?.throwIfAborted();
     this.address=this.api.setup(JSON.stringify(opt));
