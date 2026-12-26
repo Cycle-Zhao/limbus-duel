@@ -1,0 +1,18 @@
+<!doctype html><meta charset="utf-8"><body><script type=module>
+import {loadPyodide} from './runtime/pyodide.mjs'
+try{
+let py=await loadPyodide({indexURL:new URL('runtime/',location.href).href,env:{}});
+console.log("ready",performance.now())
+await py.loadPackage("pygame-ce");
+console.log("wheel",performance.now())
+py.canvas.setCanvas2D(document.createElement("canvas"));py.runPython(`
+import pygame as pg
+print(pg.version.ver,pg.font,pg.mixer,pg.image.get_extended())
+print(pg.Vector2(1,2))
+pg.display.init()
+print(pg.display.set_mode((960,720)))
+print(pg.Surface((960,720),pg.SRCALPHA,32,(255,65280,16711680,4278190080))._pixels_address)
+`)
+console.log('wasm',py._module.HEAPU8.length,performance.now())
+}catch(e){console.error(e);document.body.innerText=e.stack} window.done=true
+</script>

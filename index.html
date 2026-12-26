@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark"><title>LIMBUS 对决</title>
+<link rel="stylesheet" href="style.css"><link rel="icon" href="data:,">
+</head>
+<body>
+<svg aria-hidden="true" style="display:none" xmlns="http://www.w3.org/2000/svg">
+<symbol id="sword" viewBox="0 0 48 48"><path d="M7 5l8 3 21 23-5 5L9 14zM26 39l13-13M35 35l7 7M6 42l7-7M9 26l13 13M12 31l7-8m4 5-6 8m11-16L39 8l4-2-2 8-10 10"/></symbol>
+<symbol id="team" viewBox="0 0 48 48"><path d="M24 5l7 5v10l-7 5-7-5V10zM13 38v-6l11-7 11 7v6l-11 5zM13 12H6v9l7 4M35 12h7v9l-7 4M11 28l-7 4v5l5 2M37 28l7 4v5l-5 2"/></symbol>
+<symbol id="crown" viewBox="0 0 48 48"><path d="M5 13l11 9 8-15 8 15 11-9-5 21H10zM11 39h26M24 23v5"/></symbol>
+<symbol id="relay" viewBox="0 0 48 48"><path d="M5 20a19 19 0 0 1 32-9l5 6m-12-1 12 1-1-12M43 28a19 19 0 0 1-32 9l-5-6m12 1-12-1 1 12M17 18l6 6-6 6M26 18l6 6-6 6"/></symbol>
+<symbol id="boss" viewBox="0 0 48 48"><path d="M7 8l11 9 6-12 6 12L41 8l-4 17H11zM12 29l12 13 12-13M20 29l4 5 4-5"/></symbol>
+<symbol id="expand" viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6"/></symbol>
+<symbol id="music" viewBox="0 0 24 24"><path d="M9 18V6l11-3v12M9 9l11-3"/><ellipse cx="6" cy="18" rx="3" ry="2.4"/><ellipse cx="17" cy="15" rx="3" ry="2.4"/></symbol>
+<symbol id="volume" viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3zM16 8q4 4 0 8M19 5q7 7 0 14"/></symbol>
+<symbol id="die" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><path stroke-width="3" stroke-linecap="round" d="M8 8h.1M16 16h.1M12 12h.1M16 8h.1M8 16h.1"/></symbol>
+</svg>
+<header>
+  <div class="brand"><svg class="seal" viewBox="0 0 60 60"><g fill="none" stroke="currentColor"><circle cx="30" cy="30" r="26" stroke-width="5" stroke-dasharray="6 3.08"/><circle cx="30" cy="30" r="23" stroke-width="2"/><path d="M30 1v58M1 30h58"/></g><path fill="currentColor" d="M9 37l10-21 5 1-8 16h9l-3 6zM26 31l7-18h6l-7 18zm8 11 10-22 6 1-10 22zm-12 5 5-12h6l-6 13z"/></svg>
+    <strong>LIMBUS<span>对决</span></strong></div>
+  <nav>
+    <button id="bgm" aria-pressed="false" title="背景音乐"><svg><use href="#music"/></svg><span>BGM 关</span></button>
+    <button id="sound" title="静音" aria-label="静音"><svg><use href="#volume"/></svg></button>
+    <button id="guide" title="操作说明" aria-label="操作说明">?</button>
+    <button id="full" title="全屏 F" aria-label="切换全屏"><svg><use href="#expand"/></svg></button>
+  </nav>
+</header>
+<main id="modes">
+  <div class="heading"><div><small>MODE SELECT</small><h1>选择对战模式</h1></div><div class="rail"></div><b id="counter">01 / 05</b></div>
+  <div id="choices"></div>
+  <div class="actions"><div class="hint"><kbd>←</kbd> <kbd>→</kbd> 切换模式　 <kbd>Enter</kbd> 确认</div>
+  <button class="primary" id="enter">选择人格 <i>❯❯</i></button></div>
+</main>
+<main id="draft" hidden>
+  <div class="heading"><div><small>IDENTITY SELECT</small><h1 id="draftName"></h1></div><div class="rail"></div>
+    <button id="chain">连续单挑</button><div id="sizes"><span id="sizeLabel"></span><button id="minus">−</button><b id="size"></b><button id="plus">+</button></div>
+  </div>
+  <div id="roster"></div>
+  <div id="teams"></div>
+  <div class="actions"><button id="back">‹　返回模式</button><button id="clear">清空</button>
+  <button id="random"><svg><use href="#die"/></svg>随机补满</button>
+  <button class="primary" id="start">开始战斗 <i>❯❯</i></button></div>
+</main>
+<section id="loading" hidden><small>PREPARING BATTLE</small><h2 id="loadName"></h2><progress id="progress"></progress></section>
+<section id="battle" hidden>
+ <div id="stage"><canvas id="fight" width="960" height="720"></canvas>
+ <div id="pauseOverlay" hidden><small>PAUSED</small><h2>已暂停</h2><button class="primary" id="resume">继续战斗</button></div></div>
+ <div class="controls"><button id="exit">‹ 选人</button><button id="pause">暂停</button><button id="reset">重战</button>
+ <button id="auto">自动战斗</button><button id="skills">技能</button><span id="fps"></span></div>
+ <div id="skillBar" hidden></div>
+</section>
+<div id="toast" role="status" hidden></div>
+<dialog id="help"><small>CONTROLS</small><h2>操作说明</h2>
+<p>选择对战模式，点选人格依次入队。点击槽位可替换，再点当前槽位可移除。双方可选相同人格。</p>
+<p>随机补满会保留已选人格，优先抽取未出场的正式人格。带「测试」标记的两名 LCB 人格仅供手选。</p>
+<p>默认自动战斗。切到手动后，使用数字键或「技能」面板，按当前场上前两名角色的技能顺序施放。部分技能受阶段、距离或冷却限制。</p>
+<dl><dt>方向键 / Enter</dt><dd>移动选择 / 确认</dd><dt>空格 / R / Esc</dt><dd>暂停或继续 / 重战 / 返回</dd><dt>M / F</dt><dd>自动或手动 / 全屏</dd><dt>1 2 3 4 5</dt><dd>场上第 1 位的技能</dd><dt>8 9 0 7 6</dt><dd>场上第 2 位的技能</dd><dt>G / Tab</dt><dd>切换场地 / 调试信息</dd></dl>
+<form method="dialog"><button class="primary">关闭</button></form></dialog>
+<canvas id="canvas" hidden></canvas>
+<script src="data.js"></script><script src="platform.js"></script><script src="game.js"></script>
+</body></html>

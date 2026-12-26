@@ -1,0 +1,253 @@
+'use strict';
+const $=byId;
+const face=id=>'faces/'+id+'.png';
+const icon=s=>'<svg class="symbol"><use href="#'+s+'"/></svg>';
+const portraits=['yisang_index_father','mbo_outis','heathcliff_rouge','donquixote_index','meursault'];
+const titles=['对决','团队战','Boss 战','团队车轮战','车轮 Boss 战'];
+const rules=['双方各选一名罪人','每队 2–4 人同时出战','1–4 人联手挑战 Boss','每队 2–6 人依次上场','2–6 人轮流挑战 Boss'];
+const icons=['sword','team','crown','relay','boss'];
+let view='modes',selected=0,mode,size,chain=false,slots=[],active=0,cursor=0;
+let boot,paused=false,last=0,accumulator=0,stamp=0,frames=0,fps=60,request=0;
+let toastId;
+function message(s,ms=2200){
+  clearTimeout(toastId);$('toast').textContent=s;$('toast').hidden=false;
+  toastId=setTimeout(()=>$('toast').hidden=true,ms);
+}
+function show(name){
+  view=name;
+  for(const id of ['modes','draft','loading','battle'])$(id).hidden=name!==id;
+  document.body.classList.toggle('playing',name==='battle');
+  $('toast').hidden=true;
+  window.scrollTo(0,0);
+}
+function ensure(){
+  if(!boot)boot=Engine.init().catch(e=>{console.error(e);boot=null;return false}).then(v=>v!==false);
+  return boot;
+}
+function highlight(n){
+  selected=(n+DATA.modes.length)%DATA.modes.length;
+  [...$('choices').children].forEach((el,i)=>{
+    el.classList.toggle('chosen',selected===i);el.setAttribute('aria-pressed',selected===i);
+  });
+  $('counter').textContent='0'+(selected+1)+' / 05';
+}
+DATA.modes.forEach((m,i)=>{
+  const card=document.createElement('button');card.className='mode';
+  card.innerHTML='<img src="'+face(portraits[i])+'" alt=""><span class="serial">0'+(i+1)+'</span><span class="mark">✓</span>'+icon(icons[i])+'<h3>'+titles[i]+'</h3><span class="versus">'+['1 V 1','N V N','N V 1','N V N','N V 1'][i]+'</span><span class="desc">'+rules[i]+'</span>';
+  card.onclick=()=>{if(selected===i)enter();else highlight(i)};
+  $('choices').append(card);
+});
+highlight(0);
+function enter(){
+  mode=DATA.modes[selected];size=mode.team_size;chain=false;slots=[];cursor=0;
+  $('draftName').textContent=titles[selected]+' · 选择人格';
+  resize(size);show('draft');
+  if(!Engine.api.frame){
+    $('random').disabled=true;
+    $('random').textContent='引擎载入中…';
+    ensure().then(ok=>{
+      $('random').disabled=false;
+      $('random').innerHTML=icon('die')+'随机补满';
+      if(!ok)message('引擎加载失败，请检查文件是否完整并刷新页面。');
+    });
+  }
+}
+$('enter').onclick=enter;
+$('back').onclick=()=>show('modes');
+const boss=()=>mode.layout.startsWith('boss');
+const split=()=>chain?1:size;
+function resize(n,newChain=chain){
+  const a=slots.slice(0,split()),b=slots.slice(split());
+  size=n;chain=newChain;
+  const fit=(arr,len)=>Array.from({length:len},(_,i)=>arr[i]||null);
+  slots=[...fit(a,split()),...fit(b,boss()?1:n)];
+  active=Math.max(0,slots.indexOf(null));
+  $('chain').hidden=mode.id!=='duel';$('chain').setAttribute('aria-pressed',chain);
+  $('sizes').hidden=mode.id==='duel'&&!chain;
+  $('sizeLabel').textContent=chain?'对手人数':boss()?'挑战人数':'每队人数';
+  $('size').textContent=size;
+  const [lo,hi]=chain?DATA.gauntlet:mode.limits;
+  $('minus').disabled=size<=lo;$('plus').disabled=size>=hi;
+  updateDraft();
+}
+$('minus').onclick=()=>resize(size-1);$('plus').onclick=()=>resize(size+1);
+$('chain').onclick=()=>resize(chain?1:3,!chain);
+$('clear').onclick=()=>{slots.fill(null);active=0;updateDraft()};
+const order=[...DATA.order].sort((a,b)=>Number(DATA.exclude.includes(a))-Number(DATA.exclude.includes(b)));
+function nameOf(id){return id==='meursault'?'默尔索':DATA.roster[id].name}
+function choose(i){
+  cursor=i;slots[active]=order[i];
+  const next=slots.indexOf(null,active+1);
+  active=next>=0?next:slots.includes(null)?slots.indexOf(null):(active+1)%slots.length;
+  updateDraft();
+}
+order.forEach((id,i)=>{
+  const c=DATA.roster[id],btn=document.createElement('button');
+  btn.className='person';btn.dataset.id=id;btn.title=c.name+' · '+c.identity;
+  btn.innerHTML='<img alt="" loading="lazy" src="'+face(id)+'"><span class="caption"><strong>'+nameOf(id)+'</strong><span class="sub">'+c.identity+'</span></span><em></em>';
+  btn.onclick=()=>choose(i);$('roster').append(btn);
+});
+function updateDraft(){
+  [...$('roster').children].forEach((btn,i)=>{
+    const n=slots.filter(x=>x===order[i]).length;
+    btn.classList.toggle('picked',n>0);
+    const badge=btn.querySelector('em');
+    badge.textContent=(DATA.exclude.includes(order[i])?'测试 ':'')+(n?'×'+n:'');
+    badge.hidden=!badge.textContent;
+  });
+  $('teams').replaceChildren();
+  let k=0;
+  for(const [i,team] of [slots.slice(0,split()),slots.slice(split())].entries()){
+    const row=document.createElement('div');
+    row.className='row'+(team.length>=3?' long':'');
+    row.innerHTML='<span class="side">'+(i?(boss()?'BOSS':chain?'对手':'B 队'):(boss()||chain?'挑战':'A 队'))+'</span>';
+    team.forEach((id,j)=>{
+      const index=k++,btn=document.createElement('button');
+      btn.className='seat'+(active===index?' active':'');
+      btn.title=id?DATA.roster[id].name+' · '+DATA.roster[id].identity+'　点击选中，再点移除':'点击选择此位置';
+      btn.innerHTML='<span class="number">0'+(j+1)+'</span>'+(id?'<img src="'+face(id)+'" alt="">':'')+'<span>'+(id?nameOf(id)+' · '+DATA.roster[id].identity:active===index?'＋ 选择人格':'空位')+'</span>';
+      btn.onclick=()=>{if(index===active)slots[index]=null;active=index;updateDraft()};
+      row.append(btn);
+    });
+    $('teams').append(row);
+  }
+  $('start').disabled=slots.includes(null);
+}
+$('random').onclick=async()=>{
+  if(!await ensure())return failed();
+  if(view!=='draft')return;
+  if(!slots.includes(null))return message('阵容已满，可点击槽位替换人格');
+  slots=JSON.parse(Engine.api.shuffle(JSON.stringify(slots)));updateDraft();
+};
+function failed(err){
+  console.error(err||'runtime unavailable');
+  if(Engine.api.teardown)Engine.finish();
+  show('draft');message('加载失败，请检查文件是否完整并刷新页面。'+(err?String(err).split('\n')[0]:''),8000);
+}
+async function start(){
+  if(view!=='draft'||slots.includes(null))return;
+  show('loading');$('loadName').textContent='正在启动战斗引擎';$('progress').removeAttribute('value');
+  try{
+    if(!await ensure())return failed();
+    await Engine.prepare({mode:mode.id,ids:slots,size,chain},(key,i,count)=>{
+      $('progress').value=key==='start'?1:(i-1)/count;
+      $('loadName').textContent=key==='start'?'准备入场':'载入'+(DATA.roster[key]?.name||'公共资源')+'　'+i+' / '+count;
+    });
+    $('auto').textContent='自动战斗';$('skillBar').hidden=true;
+    show('battle');setPause(false);$('fps').textContent='';fps=60;
+    if(AudioBus.player&&!AudioBus.player.paused)AudioBus.player.restart().catch(console.warn);
+    if(document.hidden)setPause(true);
+    Engine.tick(0,60);last=stamp=performance.now();frames=0;
+    request=requestAnimationFrame(loop);
+  }catch(e){failed(e)}
+}
+$('start').onclick=start;
+function leave(winner){
+  cancelAnimationFrame(request);Engine.finish();show('draft');
+  if(winner)message(winner==='平局'?'平局':winner+' 获胜',2600);
+}
+function loop(t){
+  if(view!=='battle')return;
+  try{
+    if(!paused){
+      accumulator+=Math.max(0,Math.min(.05,(t-last)/1000));last=t;
+      // Absorb rAF timestamp rounding around 16.667 ms without changing dt.
+      const steps=Math.floor(accumulator*60+0.08);
+      if(steps){
+        accumulator-=steps/60;
+        const winner=Engine.tick(steps,fps);
+        frames++;
+        if(winner)return leave(winner);
+      }
+      if(t-stamp>=1000){fps=Math.round(frames*1000/(t-stamp));frames=0;stamp=t;$('fps').textContent=fps+' FPS'}
+    }
+    request=requestAnimationFrame(loop);
+  }catch(e){failed(e)}
+}
+function setPause(on){
+  paused=on;last=stamp=performance.now();accumulator=frames=0;
+  $('pauseOverlay').hidden=!on;$('pause').textContent=on?'继续':'暂停';
+  if(on){$('skillBar').hidden=true;AudioBus.ctx?.suspend().catch(console.warn)}
+  else AudioBus.unlock();
+}
+function command(code){
+  if(view!=='battle')return;
+  if(code==='Escape')return leave();
+  if(code==='KeyH')return $('guide').click();
+  if(code==='Space')return setPause(!paused);
+  if(paused&&code!=='KeyR')return;
+  if(code==='KeyR'){AudioBus.halt();setPause(false)}
+  const auto=Engine.api.command(code);
+  $('auto').textContent=auto?'自动战斗':'手动施放';
+  if(code==='KeyM')$('skillBar').hidden=auto;
+}
+$('exit').onclick=()=>leave();
+$('pause').onclick=$('resume').onclick=()=>command('Space');
+$('auto').onclick=()=>command('KeyM');
+$('reset').onclick=()=>command('KeyR');
+$('skills').onclick=()=>{if(!paused)$('skillBar').hidden=!$('skillBar').hidden};
+for(const [i,key] of [...'1234589076'].entries()){
+  const button=document.createElement('button');button.textContent=(i<5?'① ':'② ')+key;
+  button.onclick=()=>command('Digit'+key);$('skillBar').append(button);
+}
+document.addEventListener('visibilitychange',()=>{if(view==='battle'&&document.hidden)setPause(true)});
+$('guide').onclick=()=>{if(view==='battle'&&!paused)setPause(true);$('help').showModal()};
+$('full').onclick=async()=>{
+  try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}
+  catch{message('当前浏览器无法进入全屏')}
+};
+$('sound').onclick=()=>{
+  AudioBus.setMute(!AudioBus.muted);$('sound').classList.toggle('muted',AudioBus.muted);
+  $('sound').title=AudioBus.muted?'取消静音':'静音';$('sound').setAttribute('aria-label',$('sound').title);
+};
+$('bgm').onclick=async()=>{
+  const btn=$('bgm');btn.disabled=true;
+  try{
+    if(!AudioBus.player){
+      btn.querySelector('span').textContent='载入中';
+      const entries=await readPack('music');
+      const tracks=DATA.bgm.candidates.map(name=>entries.find(([p])=>p.endsWith('/'+name))).filter(Boolean)
+        .map(([name,data])=>URL.createObjectURL(new Blob([decode(data)],{type:name.endsWith('.wav')?'audio/wav':'audio/ogg'})));
+      if(!tracks.length)throw Error('没有音乐');
+      const p=AudioBus.player=new Audio(tracks[0]);
+      p.volume=DATA.bgm.volume;p.muted=AudioBus.muted;
+      let index=0;
+      p.onended=()=>{p.src=tracks[++index%tracks.length];p.play().catch(console.warn)};
+      p.restart=()=>{if(index){p.src=tracks[index=0]}p.currentTime=0;return p.play()};
+    }
+    const p=AudioBus.player;
+    if(p.paused)await p.restart();else p.pause();
+  }catch(e){console.error(e);message('音乐载入失败，可继续进行对战')}
+  finally{
+    const on=!!AudioBus.player&&!AudioBus.player.paused;
+    btn.querySelector('span').textContent='BGM '+(on?'开':'关');btn.setAttribute('aria-pressed',on);btn.disabled=false;
+  }
+};
+window.addEventListener('pointerdown',()=>{if(view!=='battle'||!paused)AudioBus.unlock()},{capture:true});
+window.addEventListener('keydown',e=>{
+  if(e.ctrlKey||e.altKey||e.metaKey||$('help').open)return;
+  const k=e.code;
+  if(view!=='battle'||!paused)AudioBus.unlock();
+  if(k==='KeyF'){e.preventDefault();if(!e.repeat)$('full').click();return}
+  if(view==='battle'){
+    if(!/^(Digit[0-9]|Key[MRHG]|Tab|Space|Escape)$/.test(k))return;
+    e.preventDefault();if(!e.repeat)command(k);
+  }else if(view==='modes'){
+    if(['ArrowRight','ArrowDown','KeyD','ArrowLeft','ArrowUp','KeyA'].includes(k)){
+      e.preventDefault();highlight(selected+(['ArrowRight','ArrowDown','KeyD'].includes(k)?1:-1));$('choices').children[selected].focus();
+    }else if(k==='Enter'&&!e.repeat&&!e.target.closest('nav')){e.preventDefault();enter()}
+  }else if(view==='draft'){
+    if(k==='Escape')show('modes');
+    if(k.startsWith('Arrow')){
+      e.preventDefault();
+      const cols=getComputedStyle($('roster')).gridTemplateColumns.split(' ').length;
+      cursor=(cursor+({ArrowRight:1,ArrowLeft:-1,ArrowDown:cols,ArrowUp:-cols}[k])+order.length)%order.length;
+      $('roster').children[cursor].focus();
+    }
+    if(k==='Enter'&&!e.repeat&&(e.target===document.body||e.target.closest('#roster'))){
+      e.preventDefault();
+      if(!slots.includes(null))start();
+      else choose(e.target.closest('.person')?order.indexOf(e.target.closest('.person').dataset.id):cursor);
+    }
+  }
+},true);
