@@ -39,13 +39,13 @@ if(typeof Units!=='undefined'&&Units.enabled&&$('quality')){
     btn.hidden=false;
     btn.textContent=['极速','原画质','低画质'][Units.level];
     btn.setAttribute('aria-pressed',String(Units.level!==1));
-    btn.title=['极速 · 音效开战后加载，点击切换原画质','点击切换低画质','点击切换极速'][Units.level];
+    btn.title=['极速 · 同步加载音效，点击切换原画质','点击切换低画质','点击切换极速'][Units.level];
   }
   btn.onclick=()=>{
     if(!['modes','draft'].includes(view))return;
     Units.toggle();renderQuality();
     if(view==='draft')Units.preview(Engine.needed(slots));
-    message(['极速 · 开战后再下载音效','已恢复原画质','低画质 · 图片宽高减半'][Units.level]);
+    message(['极速 · 同步加载音效','已恢复原画质','低画质 · 图片宽高减半'][Units.level]);
   };
   renderQuality();
 }
@@ -172,6 +172,7 @@ async function start(){
     }
     $('random').innerHTML=icon('die')+'随机补满';
     await Engine.prepare({mode:mode.id,ids:slots,size,chain},(key,i,count)=>{
+      if(key==='audio'){$('loadName').textContent='准备战斗音效';$('progress').removeAttribute('value');return}
       if(key==='bytes'){
         $('progress').value=i/count;
         $('loadName').textContent='角色素材 '+(i/1e6).toFixed(1)+' / '+(count/1e6).toFixed(1)+' MB';
@@ -185,7 +186,7 @@ async function start(){
     if(AudioBus.player&&!AudioBus.player.paused)AudioBus.player.restart().catch(console.warn);
     if(document.hidden)setPause(true);
     Engine.tick(0,60);
-    if(typeof Units!=='undefined')Units.streamAudio(Engine.needed(slots));last=stamp=performance.now();frames=0;
+    last=stamp=performance.now();frames=0;
     request=requestAnimationFrame(loop);
   }catch(e){failed(e)}
 }
@@ -247,7 +248,7 @@ $('full').onclick=async()=>{
 $('sound').onclick=()=>{
   AudioBus.setMute(!AudioBus.muted);$('sound').classList.toggle('muted',AudioBus.muted);
   if(view==='battle'&&typeof Units!=='undefined'){
-    if(AudioBus.muted)Units.stopAudio();else Units.streamAudio(Engine.needed(slots));
+    if(!AudioBus.muted)Units.loadAudio(Engine.needed(slots));
   }
   $('sound').title=AudioBus.muted?'取消静音':'静音';$('sound').setAttribute('aria-label',$('sound').title);
 };

@@ -35,6 +35,11 @@ const Units=(()=>{
         const hit=!attempt&&store&&await store.match(url).catch(()=>null);
         // Reuse complete ranges after a broken connection.
         offset=offset>=size?0:Math.floor(offset/65536)*65536;
+        if(!hit&&!attempt&&job.folder!=='units/'&&window.fetchUnitBlock){
+          clearTimeout(clock);
+          bytes.set(await window.fetchUnitBlock(job.folder,hash,size,stop.signal));
+          offset=size;
+        }
         if(attempt===1&&job.folder==='fast/'){
             while(offset<size){
               const part=await fetch('rescue/'+hash+'-'+(offset/65536)+'.dat',{signal:stop.signal});
@@ -64,14 +69,14 @@ const Units=(()=>{
         job.done+=size;
         if(store&&!hit)await store.put(url,new Response(bytes)).catch(()=>{});
         return bytes;
-      }catch(e){error=e;stop.abort();if(job.controllers&&job!==audioJob)throw e}
+      }catch(e){error=e;stop.abort();if(job.cancelled)throw e}
       finally{clearTimeout(clock);job.controllers?.delete(stop)}
     }
     throw Error('资源下载失败 '+hash.slice(0,7)+' '+error.message);
   }
   function schedule(id){
     if(jobs.has(id))return jobs.get(id);
-    const job={id,done:0,folder:['fast/','units/','lite/'][level]};
+    const job={id,controllers:new Set(),done:0,folder:level===0?'fast/':level===2?'lite/':'units/'};
     jobs.set(id,job);
     job.promise=Promise.all(unitIndex[id].map(part=>new Promise((resolve,reject)=>{
       waiting.push({job,resolve,reject,run:()=>read(job,part)});
@@ -84,7 +89,16 @@ const Units=(()=>{
   }
   function select(ids){
     const keep=new Set(ids);
-    for(const id of jobs.keys())if(!keep.has(id))jobs.delete(id);
+    for(const [id,job] of jobs)if(!keep.has(id)){
+      job.cancelled=true;
+      for(const ctrl of job.controllers)ctrl.abort();
+      jobs.delete(id);
+    }
+    for(const [id,job] of effects)if(!keep.has(id)){
+      job.cancelled=true;
+      for(const ctrl of job.controllers)ctrl.abort();
+      effects.delete(id);
+    }
     for(let i=waiting.length-1;i>=0;i--){
       const task=waiting[i];
       if(jobs.get(task.job.id)!==task.job){
@@ -95,14 +109,15 @@ const Units=(()=>{
   }
   function preview(ids){
     clearTimeout(timer);
-    if(enabled)timer=setTimeout(()=>select(ids),280);
+    if(enabled)timer=setTimeout(()=>{select(ids);loadAudio(ids)},180);
   }
   async function prepare(ids,report){
     clearTimeout(timer);
     if(!enabled)return;
     select(ids);
+    const sounds=loadAudio(ids);
     const active=ids.filter(id=>!Engine.packs.has(id)).map(schedule);
-    if(!active.length)return;
+    if(!active.length)return waitAudio(sounds,report);
     const size=active.reduce((a,j)=>a+total(j.id),0);
     const update=()=>report('bytes',active.reduce((a,j)=>a+j.done,0),size);
     update();
@@ -113,6 +128,7 @@ const Units=(()=>{
         if(result.error)throw Error((DATA.roster[job.id]?.name||'公共资源')+' '+result.error.message);
       }));
     }finally{clearInterval(interval)}
+    await waitAudio(sounds,report);
   }
   async function unpack(id){
     if(!enabled)return readPack(id);
@@ -138,11 +154,8 @@ const Units=(()=>{
           const row=entries[cursor++],bytes=row[1];
           if(!row[0].endsWith('.png')||bytes.length<12||new DataView(bytes.buffer).getUint32(0)!==0x4c513031)continue;
           const header=new DataView(bytes.buffer);
-          const canvas=new OffscreenCanvas(header.getUint32(4,true),header.getUint32(8,true));
           const img=await createImageBitmap(new Blob([bytes.subarray(12)],{type:'image/webp'}));
-          canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);
-          img.close();
-          row[1]=new Uint8Array(await (await canvas.convertToBlob({type:'image/png'})).arrayBuffer());
+          row[1]={img,w:header.getUint32(4,true),h:header.getUint32(8,true)};
         }
       }
       await Promise.all([restore(),restore(),restore()]);
@@ -153,48 +166,45 @@ const Units=(()=>{
     clearTimeout(timer);
     select([]);
     for(const paths of Engine.packs.values())for(const name of paths){
-      Engine.py.FS.unlink(name);AudioBus.buffers.delete(name);
+      Engine.drop(name);
     }
     Engine.packs.clear();
     level=(level+1)%levels.length;
     unitIndex=levels[level];
     try{localStorage.setItem('limbus-quality-v5',String(level))}catch{}
   }
-  // Only fetch blocks containing sounds. A failed sound never interrupts a match.
-  let audioJob;
-  function stopAudio(){
-    if(audioJob)for(const ctrl of audioJob.controllers)ctrl.abort();
-    audioJob=null;
+  const effects=new Map();
+  function loadAudio(ids){
+    if(level!==0||!AudioBus.ctx||AudioBus.muted)return [];
+    return ids.filter(id=>effectUnits[id]).map(id=>{
+      if(effects.has(id))return effects.get(id).promise;
+      const job={folder:'effects/',controllers:new Set(),done:0};
+      effects.set(id,job);
+      job.promise=(async()=>{
+        const bytes=await read(job,effectUnits[id]);
+        const view=new DataView(bytes.buffer),decode=new TextDecoder();
+        const clips=[];
+        for(let pos=0;pos<bytes.length;){
+          const n=view.getUint16(pos,true),size=view.getUint32(pos+2,true);
+          pos+=6;
+          const name=decode.decode(bytes.subarray(pos,pos+n));pos+=n;
+          if(!AudioBus.buffers.has(name))clips.push(AudioBus.sound(name,bytes.slice(pos,pos+size),()=>!job.cancelled));
+          pos+=size;
+        }
+        await Promise.all(clips);
+      })().catch(e=>{
+        if(!job.cancelled){effects.delete(id);console.warn('音效下载失败',id,e)}
+      });
+      return job.promise;
+    });
   }
-  async function streamAudio(ids){
-    stopAudio();
-    if(level!==0||!AudioBus.ctx||AudioBus.muted)return;
-    const job=audioJob={folder:'lite/',done:0,controllers:new Set()};
-    const stride=524288;
-    for(const id of ids){
-      const blocks=new Map();
-      for(const [name,start,size] of soundRanges[id]){
-        if(job!==audioJob)return;
-        if(AudioBus.buffers.has(name))continue;
-        try{
-          const bytes=new Uint8Array(size);
-          for(let pos=start;pos<start+size;){
-            const i=Math.floor(pos/stride);
-            if(!blocks.has(i)){
-              blocks.clear();
-              const compressed=await read(job,liteUnits[id][i]);
-              const stream=new Blob([compressed]).stream().pipeThrough(new DecompressionStream('gzip'));
-              blocks.set(i,new Uint8Array(await new Response(stream).arrayBuffer()));
-            }
-            if(job!==audioJob)return;
-            const slice=blocks.get(i).subarray(pos%stride,pos%stride+start+size-pos);
-            if(!slice.length)throw Error('音效数据不完整');
-            bytes.set(slice,pos-start);pos+=slice.length;
-          }
-          await AudioBus.sound(name,bytes,()=>job===audioJob);
-        }catch(e){if(job===audioJob)console.warn('跳过剩余音效',id,e);break}
-      }
-    }
+  async function waitAudio(sounds,report){
+    if(!sounds.length)return;
+    report('audio');
+    let timer;
+    try{await Promise.race([Promise.all(sounds),new Promise(r=>timer=setTimeout(r,3000))])}
+    finally{clearTimeout(timer)}
   }
-  return {preview,prepare,unpack,enabled,toggle,streamAudio,stopAudio,get low(){return level===2},get level(){return level}};
+  return {preview,prepare,unpack,enabled,toggle,loadAudio,get low(){return level===2},get level(){return level}};
 })();
+

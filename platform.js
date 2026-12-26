@@ -95,6 +95,15 @@ window.webHost={
     return new Uint8Array(c.getImageData(0,0,sw,sh).data.buffer);
   },
   release(){swords.clear()},
+  sprite(name){
+    const item=Engine.bitmaps.get(name);
+    if(!item)return null;
+    const {img,w,h}=item;
+    const c=new OffscreenCanvas(w,h).getContext('2d',{willReadFrequently:true});
+    c.drawImage(img,0,0,w,h);
+    return new Uint8Array(c.getImageData(0,0,w,h).data.buffer);
+  },
+  spriteWidth:name=>Engine.bitmaps.get(name)?.w||0,
   now:()=>performance.now(),
   width(font,text){measure.font=font;return Math.max(1,Math.ceil(measure.measureText(text).width)+2)},
   text(font,w,h,text,color,bg){
@@ -159,15 +168,37 @@ const Engine={
     this.py.canvas.setCanvas2D(byId('canvas'));
     await this.mount(src);
     this.py.runPython(window.bridgeSource);
+    // The browser holds compressed-mode sprites at reduced resolution until pygame needs them.
+    this.py.runPython(`
+def browser_sprite(path, *args):
+    if str(path).endswith('.png'):
+        name = os.path.relpath(str(path))
+        width = int(webHost.spriteWidth(name))
+        if width:
+            pixels = webHost.sprite(name)
+            data = bytes(pixels.to_py())
+            return pg.image.frombytes(data, (width,len(data)//(4*width)), 'RGBA')
+    return image_load(path,*args)
+pg.image.load = browser_sprite
+`);
     for(const name of ['setup','command','frame','teardown','shuffle'])this.api[name]=this.py.globals.get(name);
     this.stats.boot=Math.round(performance.now()-t);
+  },
+  bitmaps:new Map(),
+  drop(name){
+    this.py.FS.unlink(name);
+    this.bitmaps.get(name)?.img.close();this.bitmaps.delete(name);
+    AudioBus.buffers.delete(name);
   },
   async mount(entries){
     const fs=this.py.FS, paths=[], jobs=[];
     for(const [name,b64] of entries){
       const bytes=typeof b64==='string'?decode(b64):b64;
       fs.mkdirTree(name.slice(0,name.lastIndexOf('/')));
-      if(/\.(wav|ogg)$/i.test(name)){
+      if(bytes.img){
+        this.bitmaps.set(name,bytes);
+        fs.writeFile(name,new Uint8Array());
+      }else if(/\.(wav|ogg)$/i.test(name)){
         // Name lookup stays with GameWorld, the decoded samples live in Web Audio.
         fs.writeFile(name,new Uint8Array());
         if(bytes.length)jobs.push(AudioBus.sound(name,bytes));
@@ -200,7 +231,7 @@ const Engine={
     for(const [key,files] of this.packs){
       if(needed.has(key))continue;
       for(const name of files){
-        this.py.FS.unlink(name);AudioBus.buffers.delete(name);
+        this.drop(name);
       }
       this.packs.delete(key);
     }
@@ -231,7 +262,6 @@ const Engine={
     return winner;
   },
   finish(){
-    if(typeof Units!=='undefined')Units.stopAudio();
     this.api.teardown();AudioBus.halt();
   }
 };

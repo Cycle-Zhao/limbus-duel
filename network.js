@@ -32,7 +32,8 @@ async function downloadEngine(report){
     return available.sort((a,b)=>score(b)-score(a))[0];
   }
   // Probe with different real blocks. Only race a second copy if the first stalls or lags.
-  async function fetchBlock(key,size,partial){
+  async function fetchBlock(key,size,partial,folder='chunks/',signal){
+    const engine=folder==='chunks/';
     const used=new Set(),pending=new Set();
     let closed=false;
     async function attempt(route){
@@ -43,7 +44,8 @@ async function downloadEngine(report){
       const refresh=()=>{clearTimeout(timer);timer=setTimeout(()=>controller.abort(),9000)};
       try{
         refresh();
-        const res=await fetch(route.base+'chunks/'+key+'.bin',{signal:controller.signal,credentials:'omit',referrerPolicy:'no-referrer'});
+        const base=folder==='effects/'?route.base.replace('@'+revision+'/', '@main/'):route.base;
+        const res=await fetch(base+folder+key+'.bin',{signal:controller.signal,credentials:'omit',referrerPolicy:'no-referrer'});
         if(!res.ok)throw Error('HTTP '+res.status);
         const reader=res.body.getReader();
         for(;;){
@@ -51,7 +53,7 @@ async function downloadEngine(report){
           if(closed)throw Error('已切换线路');
           if(part.done)break;
           bytes.set(part.value,offset);offset+=part.value.length;refresh();
-          if(offset>(progress.get(key)||0)){
+          if(engine&&offset>(progress.get(key)||0)){
             progress.set(key,offset);
             showRoute('下载引擎 · '+route.name);
           }
@@ -61,7 +63,7 @@ async function downloadEngine(report){
         route.rate=route.rate?route.rate*.4+speed*.6:speed;
         return {bytes,route};
       }catch(e){
-        if(!closed){
+        if(!closed&&!signal?.aborted){
           route.until=Date.now()+20000;
           if(route===routes[0]&&offset<size)partial.data=bytes.subarray(0,offset);
         }
@@ -70,6 +72,9 @@ async function downloadEngine(report){
         clearTimeout(timer);pending.delete(controller);controller.abort();route.active--;
       }
     }
+    const cancel=()=>{for(const ctrl of pending)ctrl.abort()};
+    signal?.throwIfAborted();
+    signal?.addEventListener('abort',cancel,{once:true});
     let hedge;
     try{
       const first=best(used);
@@ -78,27 +83,30 @@ async function downloadEngine(report){
       const alternate=new Promise((resolve,reject)=>{
         function launch(){
           clearTimeout(hedge);
+          if(signal?.aborted)return reject(signal.reason);
           if(closed||used.size>1)return;
           const next=best(used);
           if(next.until>Date.now()&&first.until<=Date.now())return reject(Error('备用线路冷却中'));
-          showRoute('切换线路 · '+next.name);
+          if(engine)showRoute('切换线路 · '+next.name);
           attempt(next).then(resolve,reject);
         }
-        hedge=setTimeout(launch,4500);
+        hedge=setTimeout(launch,engine?4500:1800);
         primary.catch(launch);
       });
       try{return await Promise.any([primary,alternate])}
       catch(e){
         const last=best(used);
-        if(!last||last.until>Date.now())throw e;
+        if(signal?.aborted||!last||last.until>Date.now())throw e;
         return await attempt(last);
       }
     }finally{
       closed=true;clearTimeout(hedge);
       for(const controller of pending)controller.abort();
-      progress.delete(key);
+      signal?.removeEventListener('abort',cancel);
+      if(engine)progress.delete(key);
     }
   }
+  if(routes.length>1)window.fetchUnitBlock=(folder,key,size,signal)=>fetchBlock(key,size,{},folder,signal).then(r=>r.bytes);
   async function worker(){
     while(queue.length){
       const [key,size]=queue.shift(), url=new URL('chunks/'+key+'.bin',location.href);
