@@ -20,8 +20,18 @@ function show(name){
   $('toast').hidden=true;
   window.scrollTo(0,0);
 }
+let engineStatus='';
+function reportBoot(label,done,total){
+  engineStatus=label+(total?' '+Math.floor(done*100/total)+'%':'…');
+  if(!Engine.api.frame)$('random').textContent=engineStatus;
+  if(view==='loading'){
+    $('loadName').textContent=total?label+' '+(done/1e6).toFixed(2)+' / '+(total/1e6).toFixed(2)+' MB':engineStatus;
+    if(total)$('progress').value=done/total;
+    else $('progress').removeAttribute('value');
+  }
+}
 function ensure(){
-  if(!boot)boot=Engine.init().catch(e=>{console.error(e);boot=null;return false}).then(v=>v!==false);
+  if(!boot)boot=Engine.init(reportBoot).catch(e=>{console.error(e);boot=null;return false}).then(v=>v!==false);
   return boot;
 }
 function highlight(n){
@@ -44,11 +54,11 @@ function enter(){
   resize(size);show('draft');
   if(!Engine.api.frame){
     $('random').disabled=true;
-    $('random').textContent='引擎载入中…';
+    $('random').textContent=engineStatus||'引擎载入中…';
     ensure().then(ok=>{
       $('random').disabled=false;
       $('random').innerHTML=icon('die')+'随机补满';
-      if(!ok)message('引擎加载失败，请检查文件是否完整并刷新页面。');
+      if(!ok)message('引擎加载失败，点击随机补满或开始战斗重试。');
     });
   }
 }
@@ -114,7 +124,13 @@ function updateDraft(){
   $('start').disabled=slots.includes(null);
 }
 $('random').onclick=async()=>{
-  if(!await ensure())return failed();
+  if(!Engine.api.frame){
+    $('random').disabled=true;
+    const ok=await ensure();
+    $('random').disabled=false;
+    $('random').innerHTML=icon('die')+'随机补满';
+    if(!ok)return failed();
+  }
   if(view!=='draft')return;
   if(!slots.includes(null))return message('阵容已满，可点击槽位替换人格');
   slots=JSON.parse(Engine.api.shuffle(JSON.stringify(slots)));updateDraft();
@@ -122,13 +138,17 @@ $('random').onclick=async()=>{
 function failed(err){
   console.error(err||'runtime unavailable');
   if(Engine.api.teardown)Engine.finish();
-  show('draft');message('加载失败，请检查文件是否完整并刷新页面。'+(err?String(err).split('\n')[0]:''),8000);
+  show('draft');message('加载失败，请检查网络后重试。'+(err?String(err).split('\n')[0]:''),8000);
 }
 async function start(){
   if(view!=='draft'||slots.includes(null))return;
-  show('loading');$('loadName').textContent='正在启动战斗引擎';$('progress').removeAttribute('value');
+  show('loading');$('loadName').textContent=engineStatus||'正在启动战斗引擎';$('progress').removeAttribute('value');
   try{
-    if(!await ensure())return failed();
+    if(!await ensure()){
+      $('random').innerHTML=icon('die')+'随机补满';
+      return failed();
+    }
+    $('random').innerHTML=icon('die')+'随机补满';
     await Engine.prepare({mode:mode.id,ids:slots,size,chain},(key,i,count)=>{
       $('progress').value=key==='start'?1:(i-1)/count;
       $('loadName').textContent=key==='start'?'准备入场':'载入'+(DATA.roster[key]?.name||'公共资源')+'　'+i+' / '+count;

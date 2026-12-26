@@ -117,14 +117,48 @@ window.webHost={
 };
 const Engine={
   py:null, api:{}, packs:new Map(), stats:{}, screen:null,
-  async init(){
-    const t=performance.now(),offline=location.protocol==='file:';
+  async init(report=()=>{}){
+    const t=performance.now();
+    let online;
+    if(location.protocol!=='file:' && window.isSecureContext && window.DecompressionStream && typeof downloadEngine==='function'){
+      try{online=await downloadEngine(report)}
+      catch(e){
+        console.warn('分块不可用，切回原始文件',e);
+        report('重试原始文件');
+        online=new Map();
+        const controller=new AbortController();
+        const timeout=setTimeout(()=>controller.abort(),90000);
+        try{
+          await Promise.all(Object.keys(engineChunks).map(async name=>{
+            const path=name==='engine.js'?'packs/':name==='bridge.js'?'':'runtime/';
+            const res=await fetch(path+name,{signal:controller.signal});
+            if(!res.ok)throw Error(name+' HTTP '+res.status);
+            online.set(name,new Uint8Array(await res.arrayBuffer()));
+          }));
+        }finally{clearTimeout(timeout);controller.abort()}
+      }
+    }
+    async function load(name){
+      if(!online)return script(name);
+      const bytes=online.get(name.split('/').pop());
+      const url=URL.createObjectURL(new Blob([bytes],{type:'text/javascript'}));
+      try{await script(url)}finally{URL.revokeObjectURL(url)}
+    }
+    report('初始化引擎');
+    const offline=location.protocol==='file:';
     const [ , , local, src, bridge ]=await Promise.all([
-      script('runtime/pyodide.asm.js'),script('runtime/loader.js'),
-      offline?readPack('runtime'):null, readPack('engine'),script('bridge.js')
+      load('runtime/pyodide.asm.js'),load('runtime/loader.js'),
+      offline?readPack('runtime'):null, online?load('packs/engine.js').then(()=>{const data=arrivals.get('engine');arrivals.delete('engine');return data}):readPack('engine'),load('bridge.js')
     ]);
     const oldFetch=window.fetch;
-    if(offline){
+    if(online){
+      window.fetch=async (url,opts)=>{
+        const target=new URL(url.url||url,location.href);
+        const bytes=online.get(target.pathname.split('/').pop());
+        if(target.origin!==location.origin||!bytes)return oldFetch(url,opts);
+        return new Response(bytes,{headers:{'Content-Type':target.pathname.endsWith('.wasm')?'application/wasm':'application/octet-stream'}});
+      };
+    }else if(offline){
       const files=new Map(local);
       window.fetch=async url=>{
         const name=String(url).split('/').pop();
