@@ -20,10 +20,11 @@ function show(name){
   $('toast').hidden=true;
   window.scrollTo(0,0);
 }
+let bootError;
 let engineStatus='';
 function reportBoot(label,done,total){
   engineStatus=label+(total?' '+Math.floor(done*100/total)+'%':'…');
-  if(!Engine.api.frame)$('random').textContent=engineStatus;
+  if(!Engine.api.frame){$('random').textContent=total?'引擎 '+Math.floor(done*100/total)+'%':label.startsWith('补载')?'补载中…':engineStatus;$('random').title=engineStatus;}
   if(view==='loading'){
     $('loadName').textContent=total?label+' '+(done/1e6).toFixed(2)+' / '+(total/1e6).toFixed(2)+' MB':engineStatus;
     if(total)$('progress').value=done/total;
@@ -31,7 +32,7 @@ function reportBoot(label,done,total){
   }
 }
 function ensure(){
-  if(!boot)boot=Engine.init(reportBoot).catch(e=>{console.error(e);boot=null;return false}).then(v=>v!==false);
+  if(!boot)boot=Engine.init(reportBoot).catch(e=>{bootError=e;console.error(e);boot=null;return false}).then(v=>v!==false);
   return boot;
 }
 function highlight(n){
@@ -58,7 +59,7 @@ function enter(){
     ensure().then(ok=>{
       $('random').disabled=false;
       $('random').innerHTML=icon('die')+'随机补满';
-      if(!ok)message('引擎加载失败，点击随机补满或开始战斗重试。');
+      if(!ok && view==='draft')message(bootError.message+'，点击随机补满重试',12000);
     });
   }
 }
@@ -129,7 +130,7 @@ $('random').onclick=async()=>{
     const ok=await ensure();
     $('random').disabled=false;
     $('random').innerHTML=icon('die')+'随机补满';
-    if(!ok)return failed();
+    if(!ok)return failed(bootError);
   }
   if(view!=='draft')return;
   if(!slots.includes(null))return message('阵容已满，可点击槽位替换人格');
@@ -146,7 +147,7 @@ async function start(){
   try{
     if(!await ensure()){
       $('random').innerHTML=icon('die')+'随机补满';
-      return failed();
+      return failed(bootError);
     }
     $('random').innerHTML=icon('die')+'随机补满';
     await Engine.prepare({mode:mode.id,ids:slots,size,chain},(key,i,count)=>{

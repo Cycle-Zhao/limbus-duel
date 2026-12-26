@@ -121,22 +121,7 @@ const Engine={
     const t=performance.now();
     let online;
     if(location.protocol!=='file:' && window.isSecureContext && window.DecompressionStream && typeof downloadEngine==='function'){
-      try{online=await downloadEngine(report)}
-      catch(e){
-        console.warn('分块不可用，切回原始文件',e);
-        report('重试原始文件');
-        online=new Map();
-        const controller=new AbortController();
-        const timeout=setTimeout(()=>controller.abort(),90000);
-        try{
-          await Promise.all(Object.keys(engineChunks).map(async name=>{
-            const path=name==='engine.js'?'packs/':name==='bridge.js'?'':'runtime/';
-            const res=await fetch(path+name,{signal:controller.signal});
-            if(!res.ok)throw Error(name+' HTTP '+res.status);
-            online.set(name,new Uint8Array(await res.arrayBuffer()));
-          }));
-        }finally{clearTimeout(timeout);controller.abort()}
-      }
+      online=await downloadEngine(report);
     }
     async function load(name){
       if(!online)return script(name);
