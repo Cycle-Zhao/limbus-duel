@@ -205,6 +205,6 @@ const Units=(()=>{
     try{await Promise.race([Promise.all(sounds),new Promise(r=>timer=setTimeout(r,3000))])}
     finally{clearTimeout(timer)}
   }
-  return {preview,prepare,unpack,enabled,toggle,loadAudio,get low(){return level===2},get level(){return level}};
+  return {cancel(){clearTimeout(timer);if(enabled)select([])},preview,prepare,unpack,enabled,toggle,loadAudio,get low(){return level===2},get level(){return level}};
 })();
 

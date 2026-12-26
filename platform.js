@@ -224,10 +224,12 @@ pg.image.load = browser_sprite
     if(keys.has('yisang_index_father')||keys.has('donquixote_index'))keys.add('prescript_fx');
     return [...keys];
   },
-  async prepare(opt,report=()=>{}){
+  async prepare(opt,report=()=>{},signal){
     const t=performance.now();
+    signal?.throwIfAborted();
     const needed=new Set(this.needed(opt.ids));
     if(typeof Units!=='undefined')await Units.prepare([...needed],report);
+    signal?.throwIfAborted();
     for(const [key,files] of this.packs){
       if(needed.has(key))continue;
       for(const name of files){
@@ -237,13 +239,24 @@ pg.image.load = browser_sprite
     }
     let i=0;
     for(const key of needed){
+      signal?.throwIfAborted();
       report(key,++i,needed.size);
       if(this.packs.has(key))continue;
-      const files=await this.mount(await (typeof Units==='undefined'?readPack(key):Units.unpack(key)));
+      const entries=await (typeof Units==='undefined'?readPack(key):Units.unpack(key));
+      if(signal?.aborted){
+        for(const [,data] of entries)data.img?.close();
+        signal.throwIfAborted();
+      }
+      const files=await this.mount(entries);
+      if(signal?.aborted){
+        for(const name of files)this.drop(name);
+        signal.throwIfAborted();
+      }
       this.packs.set(key,files);
     }
     report('start',i,i);
     await nextPaint();
+    signal?.throwIfAborted();
     this.address=this.api.setup(JSON.stringify(opt));
     this.context=byId('fight').getContext('2d',{alpha:false});
     this.stats.prepare=Math.round(performance.now()-t);

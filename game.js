@@ -162,16 +162,34 @@ function failed(err){
   if(Engine.api.teardown)Engine.finish();
   show('draft');message('加载失败，请检查网络后重试。'+(err?String(err).split('\n')[0]:''),8000);
 }
+let loadController,slowTimer;
+function clearSlow(){
+  clearTimeout(slowTimer);
+  $('slow').hidden=true;
+}
+$('cancelLoad').onclick=()=>{
+  if(view!=='loading')return;
+  loadController.abort();
+  clearSlow();
+  if(typeof Units!=='undefined')Units.cancel();
+  show('draft');
+};
 async function start(){
   if(view!=='draft'||slots.includes(null))return;
+  const {signal}=loadController=new AbortController();
+  clearSlow();
+  slowTimer=setTimeout(()=>{if(!signal.aborted&&view==='loading')$('slow').hidden=false},5000);
   show('loading');$('loadName').textContent=engineStatus||'正在启动战斗引擎';$('progress').removeAttribute('value');
   try{
-    if(!await ensure()){
+    const ready=await ensure();
+    if(signal.aborted)return;
+    if(!ready){
       $('random').innerHTML=icon('die')+'随机补满';
       return failed(bootError);
     }
     $('random').innerHTML=icon('die')+'随机补满';
-    await Engine.prepare({mode:mode.id,ids:slots,size,chain},(key,i,count)=>{
+    await Engine.prepare({mode:mode.id,ids:[...slots],size,chain},(key,i,count)=>{
+      if(signal.aborted)return;
       if(key==='audio'){$('loadName').textContent='准备战斗音效';$('progress').removeAttribute('value');return}
       if(key==='bytes'){
         $('progress').value=i/count;
@@ -180,7 +198,8 @@ async function start(){
       }
       $('progress').value=key==='start'?1:(i-1)/count;
       $('loadName').textContent=key==='start'?'准备入场':'载入'+(DATA.roster[key]?.name||'公共资源')+'　'+i+' / '+count;
-    });
+    },signal);
+    if(signal.aborted)return;
     $('auto').textContent='自动战斗';$('skillBar').hidden=true;
     show('battle');setPause(false);$('fps').textContent='';fps=60;
     if(AudioBus.player&&!AudioBus.player.paused)AudioBus.player.restart().catch(console.warn);
@@ -188,7 +207,8 @@ async function start(){
     Engine.tick(0,60);
     last=stamp=performance.now();frames=0;
     request=requestAnimationFrame(loop);
-  }catch(e){failed(e)}
+  }catch(e){if(!signal.aborted)failed(e)}
+  finally{if(!signal.aborted)clearSlow()}
 }
 $('start').onclick=start;
 function leave(winner){
@@ -252,34 +272,48 @@ $('sound').onclick=()=>{
   }
   $('sound').title=AudioBus.muted?'取消静音':'静音';$('sound').setAttribute('aria-label',$('sound').title);
 };
-$('bgm').onclick=async()=>{
-  const btn=$('bgm');btn.disabled=true;
-  try{
-    if(!AudioBus.player){
-      btn.querySelector('span').textContent='载入中';
-      const entries=await readPack('music');
-      const tracks=DATA.bgm.candidates.map(name=>entries.find(([p])=>p.endsWith('/'+name))).filter(Boolean)
-        .map(([name,data])=>URL.createObjectURL(new Blob([decode(data)],{type:name.endsWith('.wav')?'audio/wav':'audio/ogg'})));
-      if(!tracks.length)throw Error('没有音乐');
-      const p=AudioBus.player=new Audio(tracks[0]);
-      p.volume=DATA.bgm.volume;p.muted=AudioBus.muted;
-      let index=0;
-      p.onended=()=>{p.src=tracks[++index%tracks.length];p.play().catch(console.warn)};
-      p.restart=()=>{if(index){p.src=tracks[index=0]}p.currentTime=0;return p.play()};
-    }
-    const p=AudioBus.player;
-    if(p.paused)await p.restart();else p.pause();
-  }catch(e){console.error(e);message('音乐载入失败，可继续进行对战')}
-  finally{
-    const on=!!AudioBus.player&&!AudioBus.player.paused;
-    btn.querySelector('span').textContent='BGM '+(on?'开':'关');btn.setAttribute('aria-pressed',on);btn.disabled=false;
-  }
-};
+const musicMenu=$('musicMenu');
+$('bgm').onclick=()=>musicMenu.showModal();
+function musicState(text,active=-1){
+  $('musicStatus').textContent=text;
+  $('bgm').querySelector('span').textContent=active<0?'BGM 关':'BGM 开';
+  $('bgm').setAttribute('aria-pressed',active>=0);
+  [...$('songs').querySelectorAll('button')].forEach((b,i)=>b.setAttribute('aria-pressed',i===active));
+}
+function stopMusic(){
+  const p=AudioBus.player;
+  AudioBus.player=null;
+  if(p){p.pause();p.removeAttribute('src');p.load()}
+  musicState('音乐已关闭');
+}
+$('stopMusic').onclick=stopMusic;
+if(typeof tracks!=='undefined')tracks.forEach(([name,url,bytes],i)=>{
+  const row=document.createElement('div'),play=document.createElement('button'),save=document.createElement('a');
+  play.textContent='▶　'+name;
+  const size=document.createElement('span');
+  size.textContent=(bytes/1e6).toFixed(2)+' MB';play.append(size);
+  save.href=url;save.download=name+'.mp3';save.textContent='下载';save.setAttribute('aria-label','下载'+name);
+  row.append(play,save);$('songs').append(row);
+  play.onclick=()=>{
+    stopMusic();
+    const p=AudioBus.player=new Audio(url);
+    p.loop=true;p.volume=DATA.bgm.volume;p.muted=AudioBus.muted;
+    const status=text=>{if(p===AudioBus.player)musicState(text+' · '+name,i)};
+    const fail=()=>{if(p===AudioBus.player){stopMusic();musicState(name+' 加载失败，请点击重试')}};
+    p.onplaying=()=>status('正在循环播放');
+    p.onwaiting=()=>status('正在缓冲');
+    p.onerror=fail;
+    p.restart=()=>{p.currentTime=0;return p.play()};
+    status('正在加载');
+    p.play().catch(fail);
+  };
+});
 window.addEventListener('pointerdown',()=>{if(view!=='battle'||!paused)AudioBus.unlock()},{capture:true});
 window.addEventListener('keydown',e=>{
-  if(e.ctrlKey||e.altKey||e.metaKey||$('help').open)return;
+  if(e.ctrlKey||e.altKey||e.metaKey||$('help').open||musicMenu.open||e.target.closest('a'))return;
   const k=e.code;
   if(view!=='battle'||!paused)AudioBus.unlock();
+  if(view==='loading'&&k==='Escape')return $('cancelLoad').click();
   if(k==='KeyF'){e.preventDefault();if(!e.repeat)$('full').click();return}
   if(view==='battle'){
     if(!/^(Digit[0-9]|Key[MRHG]|Tab|Space|Escape)$/.test(k))return;
