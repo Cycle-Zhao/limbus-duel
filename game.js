@@ -1,5 +1,15 @@
 'use strict';
 const $=byId;
+const eventHost='https://limbus-play.zj080121.workers.dev'; // configured locally before release
+let loadTime=null;
+function recordPlay(event){
+  try{
+    if(!eventHost || location.origin!=='https://cycle-zhao.github.io' || !location.pathname.startsWith('/limbus-duel/'))return;
+    const ms=event==='battle'?Math.min(3600000,Math.round(performance.now()-loadTime)):0;
+    fetch(eventHost+'/event',{method:'POST',mode:'cors',credentials:'omit',referrerPolicy:'no-referrer',
+      redirect:'error',keepalive:true,body:event+','+ms}).catch(()=>{});
+  }catch{}
+}
 const face=id=>'faces/'+id+'.png';
 const icon=s=>'<svg class="symbol"><use href="#'+s+'"/></svg>';
 const portraits=['yisang_index_father','mbo_outis','heathcliff_rouge','donquixote_index','meursault'];
@@ -71,7 +81,7 @@ if(location.protocol!=='file:')ensure();
 function enter(){
   mode=DATA.modes[selected];size=mode.team_size;chain=false;slots=[];cursor=0;
   $('draftName').textContent=titles[selected]+' · 选择人格';
-  resize(size);show('draft');
+  resize(size);show('draft');recordPlay('draft');
   if(!Engine.api.frame){
     $('random').disabled=true;
     $('random').textContent=engineStatus||'引擎载入中…';
@@ -158,6 +168,7 @@ $('random').onclick=async()=>{
   slots=JSON.parse(Engine.api.shuffle(JSON.stringify(slots)));updateDraft();
 };
 function failed(err){
+  recordPlay(loadTime===null?'crash':'fail');loadTime=null;
   console.error(err||'runtime unavailable');
   if(Engine.api.teardown)Engine.finish();
   show('draft');message('加载失败，请检查网络后重试。'+(err?String(err).split('\n')[0]:''),8000);
@@ -169,6 +180,7 @@ function clearSlow(){
 }
 $('cancelLoad').onclick=()=>{
   if(view!=='loading')return;
+  recordPlay('cancel');loadTime=null;
   loadController.abort();
   clearSlow();
   if(typeof Units!=='undefined')Units.cancel();
@@ -179,6 +191,7 @@ async function start(){
   const {signal}=loadController=new AbortController();
   clearSlow();
   slowTimer=setTimeout(()=>{if(!signal.aborted&&view==='loading')$('slow').hidden=false},5000);
+  loadTime=performance.now();recordPlay('load');
   show('loading');$('loadName').textContent=engineStatus||'正在启动战斗引擎';$('progress').removeAttribute('value');
   try{
     const ready=await ensure();
@@ -205,6 +218,7 @@ async function start(){
     if(AudioBus.player&&!AudioBus.player.paused)AudioBus.player.restart().catch(console.warn);
     if(document.hidden)setPause(true);
     Engine.tick(0,60);
+    recordPlay('battle');loadTime=null;
     last=stamp=performance.now();frames=0;
     request=requestAnimationFrame(loop);
   }catch(e){if(!signal.aborted)failed(e)}
@@ -212,6 +226,8 @@ async function start(){
 }
 $('start').onclick=start;
 function leave(winner){
+  if(view!=='battle')return;
+  recordPlay(winner?'end':'exit');
   cancelAnimationFrame(request);Engine.finish();show('draft');
   if(winner)message(winner==='平局'?'平局':winner+' 获胜',2600);
 }
