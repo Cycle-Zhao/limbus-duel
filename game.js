@@ -304,12 +304,12 @@ function stopMusic(){
 }
 $('stopMusic').onclick=stopMusic;
 if(typeof tracks!=='undefined')tracks.forEach(([name,url,bytes],i)=>{
-  const row=document.createElement('div'),play=document.createElement('button'),save=document.createElement('a');
+  const row=document.createElement('div'),play=document.createElement('button');
   play.textContent='▶　'+name;
   const size=document.createElement('span');
   size.textContent=(bytes/1e6).toFixed(2)+' MB';play.append(size);
-  save.href=url;save.download=name+'.mp3';save.textContent='下载';save.setAttribute('aria-label','下载'+name);
-  row.append(play,save);$('songs').append(row);
+
+  row.append(play);$('songs').append(row);
   play.onclick=()=>{
     stopMusic();
     const p=AudioBus.player=new Audio(url);

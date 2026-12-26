@@ -3,7 +3,7 @@ let unitIndex=fullUnits;
 const Units=(()=>{
   const enabled=location.protocol!=='file:'&&window.isSecureContext&&!!window.DecompressionStream;
   const levels=[fastUnits,fullUnits,liteUnits];
-  let level=enabled?0:1;
+  let level=enabled?2:1;
   try{
     const saved=localStorage.getItem('limbus-quality-v5');
     if(enabled&&['0','1','2'].includes(saved))level=Number(saved);

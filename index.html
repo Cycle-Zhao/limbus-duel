@@ -32,7 +32,7 @@
   <div id="choices"></div>
   <div class="actions"><div class="hint"><kbd>←</kbd> <kbd>→</kbd> 切换模式　 <kbd>Enter</kbd> 确认</div>
   <button class="primary" id="enter">选择人格 <i>❯❯</i></button></div>
-<footer>联网版汇总选人、加载耗时、开战和结算次数，不记录玩家标识。<br>作者By @刚睡醒的咖啡Bilibili<br>素材来源：<a href="https://limbuscompany.wiki.gg/" target="_blank" rel="noopener noreferrer">https://limbuscompany.wiki.gg/</a><br>
+<footer>作者By @刚睡醒的咖啡Bilibili<br>素材来源：<a href="https://limbuscompany.wiki.gg/" target="_blank" rel="noopener noreferrer">https://limbuscompany.wiki.gg/</a><br>
 <a href="https://limbuscompany.huijiwiki.com/wiki/" target="_blank" rel="noopener noreferrer">https://limbuscompany.huijiwiki.com/wiki/</a><br>如有侵权 联系删除</footer>
 </main>
 <main id="draft" hidden>
@@ -50,24 +50,24 @@
 <div id="slow" hidden role="status">若加载时长过长，推荐返回主界面并在上方选择较低档画质
 <p>首次加载可能时间较长，请耐心等待...国内直连较慢，推荐使用魔法或可加速github的加速器访问</p></div></section>
 <dialog id="musicMenu" aria-labelledby="musicHeading"><small>SOUNDTRACK</small><h2 id="musicHeading">背景音乐</h2>
-<p id="musicStatus" role="status">选择单曲在线播放，或下载到本机</p><div id="songs"></div>
+<p id="musicStatus" role="status">点击曲目试听，播放时可随时切换或关闭</p><div id="songs"></div>
 <form method="dialog"><button type="button" id="stopMusic">关闭音乐</button><button class="primary">完成</button></form></dialog>
 <section id="battle" hidden>
  <div id="stage"><canvas id="fight" width="960" height="720"></canvas>
  <div id="pauseOverlay" hidden><small>PAUSED</small><h2>已暂停</h2><button class="primary" id="resume">继续战斗</button></div></div>
  <div class="controls"><button id="exit">‹ 选人</button><button id="pause">暂停</button><button id="reset">重战</button>
- <button id="auto">自动战斗</button><button id="skills">技能</button><span id="fps"></span></div>
+ <button id="auto" hidden>自动战斗</button><button id="skills" hidden>技能</button><span id="fps"></span></div>
  <div id="skillBar" hidden></div>
 </section>
 <div id="toast" role="status" hidden></div>
 <dialog id="help"><small>CONTROLS</small><h2>操作说明</h2>
-<p>联网默认极速，图片较模糊，音效随选人加载，网络慢时可能稍晚响起。点击顶部画质按钮可循环切换极速、原画质和低画质。后两档会等音效载完再开战。</p><p>选择对战模式，点选人格依次入队。点击槽位可替换，再点当前槽位可移除。双方可选相同人格。</p>
+<p>联网首次默认低画质。点击顶部画质按钮可切换极速、原画质和低画质，浏览器会记住你的选择。极速模式图片较模糊，音效可能稍晚响起。</p><p>选择对战模式，点选人格依次入队。点击槽位可替换，再点当前槽位可移除。双方可选相同人格。</p>
 <p>随机补满会保留已选人格，优先抽取未出场的正式人格。带「测试」标记的两名 LCB 人格仅供手选。</p>
-<p>默认自动战斗。切到手动后，使用数字键或「技能」面板，按当前场上前两名角色的技能顺序施放。部分技能受阶段、距离或冷却限制。</p>
+<p>默认自动战斗。按 M 切到手动后，使用数字键或「技能」面板，按当前场上前两名角色的技能顺序施放。部分技能受阶段、距离或冷却限制。</p>
 <dl><dt>方向键 / Enter</dt><dd>移动选择 / 确认</dd><dt>空格 / R / Esc</dt><dd>暂停或继续 / 重战 / 返回</dd><dt>M / F</dt><dd>自动或手动 / 全屏</dd><dt>1 2 3 4 5</dt><dd>场上第 1 位的技能</dd><dt>8 9 0 7 6</dt><dd>场上第 2 位的技能</dd><dt>G / Tab</dt><dd>切换场地 / 调试信息</dd></dl>
 <form method="dialog"><button class="primary">关闭</button></form></dialog>
 <canvas id="canvas" hidden></canvas>
-<script src="data.js"></script><script src="network.js?v=8"></script><script src="unit-index.js?v=7"></script><script src="units.js?v=9"></script><script src="platform.js?v=9"></script><script src="music/tracks.js?v=9"></script><script src="game.js?v=10"></script>
+<script src="data.js"></script><script src="network.js?v=8"></script><script src="unit-index.js?v=7"></script><script src="units.js?v=11"></script><script src="platform.js?v=9"></script><script src="music/tracks.js?v=9"></script><script src="game.js?v=11"></script>
 <!-- Cloudflare Web Analytics -->
 <script type='module' src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "19aeba3500494f06bbfd602f2a57270b"}'></script>
 <!-- End Cloudflare Web Analytics -->
