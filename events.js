@@ -73,8 +73,8 @@ window.Signals=(()=>{
   }
   function enqueue(event,data={}){
     if(!active())return;
-    const {mode,q,ids,split,stage,ms,duration,track,side,players,counts}=data;
-    const row={visitor,sid,seq:seq++,event,t:Date.now(),device,version:17,mode,q,ids,split,stage,ms,duration,track,side,players,counts};
+    const {mode,q,ids,split,stage,ms,duration,track,side,players,counts,seed,setup}=data;
+    const row={visitor,sid,seq:seq++,event,t:Date.now(),device,version:18,mode,q,ids,split,stage,ms,duration,track,side,players,counts,seed,setup};
     row.id=sid+'/'+row.seq;
     pending.set(row.id,row);
     storage(store=>{store.put(row)});
@@ -85,6 +85,8 @@ window.Signals=(()=>{
     prune();if(!pending.size){show();return}
     busy=true;clearTimeout(alarm);alarm=null;
     const gen=epoch,batch=[...pending.values()].sort((a,b)=>a.t-b.t).slice(0,16);
+    // Stay below the 16 KiB request limit even for twenty custom fighters.
+    while(batch.length>1&&JSON.stringify(batch).length>15000)batch.pop();
     const order=Date.now()<until?['pages','worker']:['worker','pages'];
     let done=false;
     for(const [idx,line] of order.entries()){

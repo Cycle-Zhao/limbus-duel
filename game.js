@@ -1,11 +1,29 @@
 'use strict';
 const $=byId;
 const eventHost='https://limbus-play.zj080121.workers.dev'; // configured locally before release
-let loadTime=null;
+let loadTime=null,matchCode='';
 let loadStage='engine';
 function recordPlay(event,more={}){
   const ms=loadTime===null?0:Math.max(0,Math.min(3600000,Math.round(performance.now()-loadTime)));
   if(special?.preview)return;
+  if(special?.replay){
+    if(event==='battle')matchCode=special.originalCode;
+    return;
+  }
+  if(event==='battle'||event==='rematch'){
+    matchCode='';
+    try{
+      more.seed=Engine.py.runPython("str(world.config['seed'])");
+      const r=special?.rules;
+      if(r)more.setup=[r.seconds,r.rate,r.arena,+r.auto,...[...r.A,...r.B].map(u=>
+        [u.health,u.damage,u.speed,u.cooldown,u.initial,+u.immortal,+u.invulnerable,u.stage,u.resource])];
+      if(special?.cup)more.setup=[special.cup.seconds,special.rate];
+      const mode=special?(r?'sandbox':'cup'):more.mode;
+      const split=r?special.split:undefined;
+      const {ids,seed,setup}=more;
+      matchCode='LD1.'+btoa(JSON.stringify({mode,ids,split,seed,setup,version:18}));
+    }catch(err){console.warn('无法取得对局配置',err)}
+  }
   if(special){Signals.trace(event,{ms,stage:loadStage,...more,split:special.split,mode:special.rules?'sandbox':'cup'});return}
   Signals.send(event,{ms,stage:loadStage,...more});
 }
@@ -242,7 +260,7 @@ async function start(opt=null){
     $('auto').textContent='自动战斗';$('skillBar').hidden=true;
     Desk.manual=false;show('battle');setPause(false);$('fps').textContent='';fps=60;
     $('rateBtn').hidden=!opt||!!opt.preview;$('rateBtn').textContent=rate+'×';
-    $('reset').hidden=$('extra').hidden=!!opt?.preview||!!opt?.cup;
+    $('reset').hidden=$('extra').hidden=!!opt?.preview||!!opt?.cup||!!opt?.replay;
     $('exit').textContent=opt?'‹ 返回':'‹ 选人';
     if(!opt?.preview&&AudioBus.player&&!AudioBus.player.paused)AudioBus.player.restart().catch(console.warn);
     if(document.hidden)setPause(true);
@@ -274,14 +292,15 @@ function leave(winner){
   let rounds=[],advance;
   if(winner&&!opt?.preview){
     rounds=Expansion.call('reports');
-    if(opt?.cup)advance=opt.advance();
+    if(rounds.length)rounds[0].shareCode=matchCode;
+    if(opt?.cup&&!opt.replay)advance=opt.advance();
   }
   const summary=opt?{duration:Math.min(86400000,Math.round(playedMs)),side:rounds[0]?.winner||'X'}:Desk.finish(!!winner);
   recordPlay(winner?'end':'exit',summary);
   Engine.finish();
   if(!winner||opt?.preview){returnFromMatch();return}
   special=null;rate=1;show(opt?.from||'draft');
-  if(opt?.cup){opt.result(advance);return}
+  if(opt?.cup&&!opt.replay){opt.result(advance,matchCode);return}
   Expansion.report(rounds,opt);
 }
 function loop(t){
@@ -312,6 +331,7 @@ function setPause(on){
 function command(code){
   if(view!=='battle')return;
   if(code==='Escape')return leave();
+  if(special?.replay&&code==='KeyR')return;
   if((special?.preview||special?.cup)&&code!=='Space')return;
   if(code==='KeyH')return $('guide').click();
   if(code==='Space')return setPause(!paused);
@@ -319,6 +339,7 @@ function command(code){
   if(code==='KeyR'&&special?.rules){AudioBus.halt();setPause(false)}
   if(code==='KeyR'&&!special){Desk.finish(false);AudioBus.halt();setPause(false)}
   const auto=Engine.api.command(code);
+  if(code==='KeyR'&&special?.rules)recordPlay('rematch',{q:Units.level,ids:special.ids.map(id=>DATA.order.indexOf(id))});
   if(code==='KeyR'&&!special){Desk.begin(true);recordPlay('rematch',Desk.entry())}
   if(code==='KeyM'||code==='KeyR')Desk.manual=!auto;
   $('auto').textContent=auto?'自动战斗':'手动施放';

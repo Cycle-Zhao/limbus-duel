@@ -290,7 +290,14 @@ pg.image.load = browser_sprite
     if(lineup)await lineup;
     await nextPaint();
     signal?.throwIfAborted();
-    this.address=this.api.setup(JSON.stringify(opt));
+    // Python parses integer literals exactly, including seeds beyond JS safe integers.
+    let payload=JSON.stringify(opt);
+    if(opt.replay && opt.replaySeed!=null){
+      const seed=opt.replaySeed;
+      if(typeof seed!=='string'||!/^(0|[1-9][0-9]{0,19})$/.test(seed)||BigInt(seed)>18446744073709551615n)throw Error('无效种子');
+      payload='{"seed":'+seed+','+payload.slice(1);
+    }
+    this.address=this.api.setup(payload);
     this.context=byId('fight').getContext('2d',{alpha:false});
     this.stats.prepare=Math.round(performance.now()-t);
   },

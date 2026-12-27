@@ -2,7 +2,7 @@
 <html lang="zh-CN"><head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark"><title>LIMBUS 对决</title>
-<link rel="stylesheet" href="style.css?v=16"><link rel="stylesheet" href="expansion.css?v=15"><link rel="icon" href="favicon.png">
+<link rel="stylesheet" href="style.css?v=16"><link rel="stylesheet" href="expansion.css?v=18"><link rel="icon" href="favicon.png">
 <meta name="theme-color" content="#181413">
 <link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="favicon.png">
 </head>
@@ -99,7 +99,7 @@
 </script>
 <!-- menu-update:end -->
   <div id="choices"></div>
-  <div class="expLinks"><button id="codexBtn"><b>人格档案</b><span>ARCHIVE</span></button><button id="cupBtn"><b>自动锦标赛</b><span>TOURNAMENT</span></button><button id="labBtn"><b>自定义沙盒</b><span>SANDBOX</span></button></div>
+  <div class="expLinks"><button id="codexBtn"><b>人格档案</b><span>ARCHIVE</span></button><button id="cupBtn"><b>自动锦标赛</b><span>TOURNAMENT</span></button><button id="labBtn"><b>自定义沙盒</b><span>SANDBOX</span></button><button id="replayBtn"><b>对局重演</b><span>REPLAY</span></button></div>
   <div class="actions"><button id="profileBtn"><svg><use href="#crown"/></svg>战绩档案</button>
   <button id="cacheBtn">离线资源</button><div class="hint"><kbd>←</kbd> <kbd>→</kbd> 切换模式　 <kbd>Enter</kbd> 确认</div>
   <button class="primary" id="enter">选择人格 <i>❯❯</i></button></div>
@@ -146,13 +146,13 @@
 <p>战绩和收藏仅保存在此浏览器。联网版可向 Cloudflare 汇总模式、人格出场和胜负、时长、画质、音乐、加载阶段、线路及网络出口地区，不上传存档。下方总开关控制游戏事件，网页访问统计独立运行。</p>
 <div id="visitSettings" hidden>
 <label><input type="checkbox" id="shareStats"> 游戏统计和游玩明细（默认开启）</label>
-<p>为了测试和完善游戏，联网版从打开游戏起使用本浏览器的随机编号关联回访，记录时间、网络出口地区、模式、选人、画质、音乐、加载、对局与页面切换。同时记录设备类别、游戏版本和上报线路。明细保留 7 天，未送达事件在本机最多暂存 7 天（500 条），联网后自动补发。取消勾选即停止游戏上报、清空待发记录并移除本地编号，已有记录按期清理。感谢喵（｡ӧ◡ӧ｡）~</p>
+<p>为了测试和完善游戏，联网版从打开游戏起使用本浏览器的随机编号关联回访，记录时间、网络出口地区、模式、选人、画质、音乐、加载、对局（含随机种子和开局规则，供重演测试）与页面切换。同时记录设备类别、游戏版本和上报线路。明细保留 7 天，未送达事件在本机最多暂存 7 天（500 条），联网后自动补发。取消勾选即停止游戏上报、清空待发记录并移除本地编号，已有记录按期清理。感谢喵（｡ӧ◡ӧ｡）~</p>
 <p role="status" id="deliveryStatus">等待连接</p><button id="deliveryRetry" type="button" disabled>立即重试</button></div>
 <dl><dt>方向键 / Enter</dt><dd>移动选择 / 确认</dd><dt>空格 / R / Esc</dt><dd>暂停或继续 / 重战 / 返回</dd><dt>M / F</dt><dd>自动或手动 / 全屏</dd><dt>1 2 3 4 5</dt><dd>场上第 1 位的技能</dd><dt>8 9 0 7 6</dt><dd>场上第 2 位的技能</dd><dt>G / Tab</dt><dd>切换场地 / 调试信息</dd></dl>
 <form method="dialog"><button class="primary">关闭</button></form></dialog>
 <canvas id="canvas" hidden></canvas>
-<script src="data.js?v=15"></script><script src="network.js?v=16"></script><script src="unit-index.js?v=7"></script><script src="units.js?v=12"></script><script src="platform.js?v=15"></script><script src="music/tracks.js?v=9"></script><script src="events.js?v=17"></script><script src="game.js?v=16"></script>
-<script src="desk.js?v=15"></script><script src="media-index.js?v=12"></script><script src="expansion.js?v=15"></script><script src="offline.js?v=12"></script>
+<script src="data.js?v=15"></script><script src="network.js?v=16"></script><script src="unit-index.js?v=7"></script><script src="units.js?v=12"></script><script src="platform.js?v=18"></script><script src="music/tracks.js?v=9"></script><script src="events.js?v=18"></script><script src="game.js?v=18"></script>
+<script src="desk.js?v=15"></script><script src="media-index.js?v=12"></script><script src="expansion.js?v=18"></script><script src="offline.js?v=12"></script>
 <!-- Cloudflare Web Analytics -->
 <script type='module' src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "19aeba3500494f06bbfd602f2a57270b"}'></script>
 <!-- End Cloudflare Web Analytics -->

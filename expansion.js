@@ -117,8 +117,20 @@ const Expansion=(()=>{
      if(tab===4)for(const p of rows)put(body,'p',who(p)+'　终极 '+p.ultimate+'　贡献 '+number(p.score)+'　'+Object.entries(p.states).map(([k,n])=>k+' ×'+n).join('　'));
      const controls=box(body,'expRow foot');
      if(!back)btn(controls,'保存战报',async b=>{b.disabled=true;const list=await store('reports')||[];await store('reports',[{rounds,ts:Date.now()},...list].slice(0,50));b.textContent='已保存'});
-     btn(controls,back?'返回':opt?'返回沙盒':'返回选人',()=>{close();(back||opt?.back)?.()});
+     btn(controls,back?'返回':opt?.replay?'返回重演':opt?'返回沙盒':'返回选人',()=>{close();(back||opt?.back)?.()});
      if(!back)btn(controls,'再次挑战',()=>{close();start(opt)},'primary');
+     const code=rounds[0].shareCode;
+     if(code){
+       const fold=put(body,'details','','shareFold');
+       put(fold,'summary',rounds.length>1?'分享整组对局码':'分享对局码');
+       const field=put(fold,'textarea');
+       field.readOnly=true;field.rows=2;field.value=code;field.setAttribute('aria-label','分享对局码');
+       field.onclick=()=>field.select();
+       btn(fold,'复制对局码',async b=>{
+         try{await navigator.clipboard.writeText(code);b.textContent='已复制'}
+         catch{field.focus();field.select();b.textContent='请手动复制选中内容'}
+       });
+     }
    }
    render();
  }
@@ -296,11 +308,11 @@ const Expansion=(()=>{
    if(!cup.next)return;
    const {next,state}=cup,settings=state.settings;
    close();start({ids:next.picks,split:1,title:'锦标赛 · '+next.token,cup:settings,seed:next.seed,rate:settings.rate,from:'modes',back:()=>bracket(),
-     advance:()=>call('cup',{data:state,token:next.token}),result:async result=>{
+     advance:()=>call('cup',{data:state,token:next.token}),result:async (result,shareCode)=>{
        cup=result;open('TOURNAMENT','正在保存赛程');const key=epoch;
        // Keep full reports off the Python restore path, commit both records atomically.
        const g=cup.state.series[state.cursor].games.at(-1);
-       const detail={report:g.report,token:g.token};
+       const detail={report:{...g.report,shareCode},token:g.token};
        g.decided=!!g.result&&!g.report.winner;delete g.report;
        try{await store('cup',cup.state,detail)}catch(e){if(epoch===key){bracket();warn(e)}return}
        if(key!==epoch)return;
@@ -311,6 +323,78 @@ const Expansion=(()=>{
        }
      }});
  }
+ function decodeReplay(code){
+   const check=ok=>{if(!ok)throw Error('对局码无效或版本不兼容，请重新复制完整内容')};
+   check(code.startsWith('LD1.')&&code.length<=12000);
+   let d;
+   try{d=JSON.parse(atob(code.slice(4)))}catch{check(false)}
+   check(d&&Array.isArray(d.ids)&&d.ids.length>=2&&d.ids.length<=20&&d.ids.every(n=>Number.isInteger(n)&&n>=0&&n<DATA.order.length));
+   const {mode:m,seed,setup:a}=d,ids=d.ids.map(n=>DATA.order[n]);
+   check(seed==null||typeof seed==='string'&&/^(0|[1-9][0-9]{0,19})$/.test(seed)&&BigInt(seed)<=18446744073709551615n);
+   const opt={replay:true,originalCode:code,replaySeed:seed,ids,from:'modes',back:()=>replay(code)};
+   if(m==='sandbox'||m==='cup'){
+     check(!seed||Array.isArray(a));
+     if(a)check(Number.isInteger(a[0])&&a[0]>=1&&a[0]<=3600&&[.5,1,2,4].includes(a[1]));
+     opt.rate=a?.[1]??1;
+     if(m==='cup'){
+       check(ids.length===2&&(!a||a.length===2));
+       Object.assign(opt,{title:'锦标赛单局',split:1,cup:{seconds:a?.[0]??180}});
+     }else{
+       const n=d.split;
+       check(Number.isInteger(n)&&n>0&&n<=10&&ids.length>n&&ids.length-n<=10);
+       if(a)check(a.length===4+ids.length&&Number.isInteger(a[2])&&[0,1].includes(a[3]));
+       const fighters=ids.map((id,i)=>{
+         if(!a)return call('fighter',{id});
+         const u=a[4+i];
+         check(Array.isArray(u)&&u.length===9&&u.every(Number.isFinite)&&[0,1].includes(u[5])&&[0,1].includes(u[6]));
+         const [health,damage,speed,cooldown,initial,immortal,invulnerable,stage,resource]=u;
+         return {id,health,damage,speed,cooldown,initial,immortal:!!immortal,invulnerable:!!invulnerable,stage,resource};
+       });
+       opt.title='自定义沙盒';opt.split=n;
+       opt.rules=call('rules',{data:{version:1,A:fighters.slice(0,n),B:fighters.slice(n),seconds:a?.[0]??180,rate:opt.rate,arena:a?.[2]??0,auto:a?!!a[3]:true,seed:null}});
+     }
+   }else{
+     const chain=m==='chain'&&ids.length>2;
+     const model=DATA.modes.find(x=>x.id===(m==='chain'?'duel':m));check(model);
+     const boss=model.layout.startsWith('boss'),size=chain||boss?ids.length-1:ids.length/2;
+     const [lo,hi]=chain?DATA.gauntlet:model.limits;
+     check(Number.isInteger(size)&&size>=lo&&size<=hi);
+     Object.assign(opt,{mode:model.id,chain,size,split:chain?1:size,title:chain?'连续单挑':model.name});
+   }
+   return opt;
+ }
+ function replay(code=''){
+   open('REPLAY / LD1','对局重演');
+   put(body,'p','粘贴对局码，先核对阵容再开始。重演不计入本地战绩。');
+   const input=put(body,'textarea','','replayInput');
+   input.placeholder='LD1.…';input.maxLength=12000;input.value=code;input.spellcheck=false;
+   input.setAttribute('aria-label','对局码');
+   const controls=box(body),preview=box(body,'');
+   input.oninput=()=>{preview.replaceChildren();note.textContent=''};
+   btn(controls,'预览对局',async b=>{
+     preview.replaceChildren();note.textContent='';
+     const raw=input.value.trim(),key=epoch;
+     if(!raw.startsWith('LD1.'))throw Error('请粘贴以 LD1. 开头的完整对局码');
+     b.disabled=true;
+     try{
+       note.textContent='正在准备引擎…';
+       if(!await ensure())throw Error('引擎未就绪，请重试');
+       if(key!==epoch||input.value.trim()!==raw)return;
+       note.textContent='';
+       const opt=decodeReplay(raw);
+       put(preview,'h3',opt.title+' · '+(opt.replaySeed?'种子 '+opt.replaySeed:'旧记录，仅阵容 · 随机开局'));
+       for(const [side,team] of [['A',opt.ids.slice(0,opt.split)],['B',opt.ids.slice(opt.split)]]){
+         put(preview,'b',side+' 队');
+         const line=box(preview,'expRoster');
+         for(const id of team){const card=box(line,'');portrait(card,id);put(card,'span',label(id))}
+       }
+       if(opt.cup||opt.rules)put(preview,'p',(opt.cup||opt.rules).seconds+' 秒 · '+opt.rate+'×'+(opt.rules?' · 场地 '+(opt.rules.arena+1)+(opt.rules.auto?' · 自动':' · 手动'):''));
+       put(preview,'p',opt.replaySeed?'按当前版本重新模拟，不包含玩家按键。':'原始种子和自定义参数未保存，使用默认规则。');
+       btn(preview,'开始重演',()=>{close();start(opt)},'primary');
+     }finally{b.disabled=false}
+   });
+ }
+ $('replayBtn').onclick=()=>replay();
  $('codexBtn').onclick=()=>catalog();
  $('cupBtn').onclick=()=>ready(cup?()=>bracket():cupSetup);
  $('labBtn').onclick=()=>ready(laboratory);
