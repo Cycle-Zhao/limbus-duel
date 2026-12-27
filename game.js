@@ -3,11 +3,29 @@ const $=byId;
 const eventHost='https://limbus-play.zj080121.workers.dev'; // configured locally before release
 let loadTime=null,matchCode='';
 let loadStage='engine';
+function matchSetup(opt){
+  const r=opt?.rules;
+  if(r)return [r.seconds,r.rate,r.arena,+r.auto,...[...r.A,...r.B].map(u=>
+    [u.health,u.damage,u.speed,u.cooldown,u.initial,+u.immortal,+u.invulnerable,u.stage,u.resource])];
+  if(opt?.cup)return [opt.cup.seconds,opt.rate];
+}
 function recordPlay(event,more={}){
   const ms=loadTime===null?0:Math.max(0,Math.min(3600000,Math.round(performance.now()-loadTime)));
   if(special?.preview)return;
   if(special?.replay){
-    if(event==='battle')matchCode=special.originalCode;
+    if(event==='battle'){
+      matchCode=special.originalCode;
+      // Legacy lineups have no seed. Share the actual new draw, without
+      // forwarding any additional fields from the imported code.
+      if(special.replaySeed==null){
+        try{
+          const {mode,ids,split}=JSON.parse(atob(matchCode.slice(4)));
+          const seed=Engine.py.runPython("str(world.config['seed'])");
+          const setup=matchSetup(special);
+          matchCode='LD1.'+btoa(JSON.stringify({mode,ids,split,seed,setup,version:19}));
+        }catch(err){console.warn(err)}
+      }
+    }
     return;
   }
   if(event==='battle'||event==='rematch'){
@@ -15,13 +33,11 @@ function recordPlay(event,more={}){
     try{
       more.seed=Engine.py.runPython("str(world.config['seed'])");
       const r=special?.rules;
-      if(r)more.setup=[r.seconds,r.rate,r.arena,+r.auto,...[...r.A,...r.B].map(u=>
-        [u.health,u.damage,u.speed,u.cooldown,u.initial,+u.immortal,+u.invulnerable,u.stage,u.resource])];
-      if(special?.cup)more.setup=[special.cup.seconds,special.rate];
+      more.setup=matchSetup(special);
       const mode=special?(r?'sandbox':'cup'):more.mode;
       const split=r?special.split:undefined;
       const {ids,seed,setup}=more;
-      matchCode='LD1.'+btoa(JSON.stringify({mode,ids,split,seed,setup,version:18}));
+      matchCode='LD1.'+btoa(JSON.stringify({mode,ids,split,seed,setup,version:19}));
     }catch(err){console.warn('无法取得对局配置',err)}
   }
   if(special){Signals.trace(event,{ms,stage:loadStage,...more,split:special.split,mode:special.rules?'sandbox':'cup'});return}
@@ -336,7 +352,7 @@ function command(code){
   if(code==='KeyH')return $('guide').click();
   if(code==='Space')return setPause(!paused);
   if(paused&&code!=='KeyR')return;
-  if(code==='KeyR'&&special?.rules){AudioBus.halt();setPause(false)}
+  if(code==='KeyR'&&special?.rules){AudioBus.halt();playedMs=0;setPause(false)}
   if(code==='KeyR'&&!special){Desk.finish(false);AudioBus.halt();setPause(false)}
   const auto=Engine.api.command(code);
   if(code==='KeyR'&&special?.rules)recordPlay('rematch',{q:Units.level,ids:special.ids.map(id=>DATA.order.indexOf(id))});

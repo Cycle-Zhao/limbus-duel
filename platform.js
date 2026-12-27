@@ -71,20 +71,35 @@ window.webHost={
       m[i]=(((((d&0xff00ff)*k+rb)>>>8)&0xff00ff)|((((d>>>8)&255)*k+g)&0xff00));
     }
   },
-  blend(dst,src,pitch,x,y,w,h,opacity,bgra){
+  visibleRows(src,pitch,w,h){
+    const pixels=Engine.py._module.HEAPU32,rows=new Int32Array(h*2);
+    let start=src>>>2;
+    for(let y=0;y<h;y++,start+=pitch){
+      let l=0,r=w;
+      while(l<r&&!(pixels[start+l]>>>24))l++;
+      while(r>l&&!(pixels[start+r-1]>>>24))r--;
+      rows[2*y]=l;rows[2*y+1]=r;
+    }
+    return rows;
+  },
+  blend(dst,src,pitch,x,y,w,h,opacity,bgra,rows=null,left=0,top=0){
+    if(!opacity)return;
     const mem=Engine.py._module.HEAPU32;
     let from=src>>>2,to=(dst>>>2)+960*y+x;
     for(let row=0;row<h;row++,from+=pitch,to+=960){
-      for(let i=0;i<w;i++){
+      const index=(row+top)*2;
+      const begin=rows?Math.max(0,rows[index]-left):0;
+      const end=rows?Math.min(w,rows[index+1]-left):w;
+      for(let i=begin;i<end;i++){
         let c=mem[from+i];const sa=c>>>24;
         if(!sa)continue;
         if(bgra)c=(c&0xff00ff00)|((c&255)<<16)|((c>>>16)&255);
         const a=sa*opacity/255|0;
         if(a===255){mem[to+i]=c;continue}
-        const d=mem[to+i], r=d&255, g=(d>>>8)&255, b=(d>>>16)&255;
-        const R=c&255,G=(c>>>8)&255,B=(c>>>16)&255;
-        mem[to+i]=(((r<<8)+(R-r)*a+R)>>>8)|
-          (((g<<8)+(G-g)*a+G)&0xff00)|((((b<<8)+(B-b)*a+B)&0xff00)<<8);
+        // Each 16-bit lane is at most 255*257. Preserve pygame rounding.
+        const d=mem[to+i],k=256-a,j=a+1;
+        mem[to+i]=((((d&0xff00ff)*k+(c&0xff00ff)*j)>>>8)&0xff00ff)|
+          ((((d&0xff00)*k+(c&0xff00)*j)>>>8)&0xff00);
       }
     }
   },
@@ -127,14 +142,17 @@ window.webHost={
     }
   },
   release(){swords.clear()},
-  sprite(name){
+  sprite(name,address){
     const item=Engine.bitmaps.get(name);
     if(!item)return null;
     const {img,w,h}=item;
     const c=new OffscreenCanvas(w,h).getContext('2d',{willReadFrequently:true});
     c.drawImage(img,0,0,w,h);
-    return new Uint8Array(c.getImageData(0,0,w,h).data.buffer);
+    // Copy RGBA straight into the new, tightly packed pygame surface.
+    Engine.py._module.HEAPU8.set(c.getImageData(0,0,w,h).data,address>>>0);
+    c.canvas.width=0;
   },
+  spriteHeight:name=>Engine.bitmaps.get(name)?.h||0,
   spriteWidth:name=>Engine.bitmaps.get(name)?.w||0,
   now:()=>performance.now(),
   width(font,text){measure.font=font;return Math.max(1,Math.ceil(measure.measureText(text).width)+2)},
@@ -207,11 +225,67 @@ def browser_sprite(path, *args):
         name = os.path.relpath(str(path))
         width = int(webHost.spriteWidth(name))
         if width:
-            pixels = webHost.sprite(name)
-            data = bytes(pixels.to_py())
-            return pg.image.frombytes(data, (width,len(data)//(4*width)), 'RGBA')
+            height = int(webHost.spriteHeight(name))
+            image = pg.Surface((width,height),pg.SRCALPHA,32,(255,65280,16711680,4278190080))
+            assert image.get_pitch()==width*4
+            webHost.sprite(name,image._pixels_address)
+            return image
     return image_load(path,*args)
 pg.image.load = browser_sprite
+# Bound decoded frame memory independently of WASM linear memory growth.
+frame_store.LIMIT=48*1024**2
+TextureCache.limit=40*1024**2
+
+# Small labels use SDL's normal blitter. Submit their nine layers as a batch.
+import game.utils as _utils, game.ui as _ui
+_outline_native = _utils.draw_text_outline
+@lru_cache(16)
+def _outline_offsets(d):
+    return ((-d,0),(d,0),(0,-d),(0,d),(-d,-d),(d,-d),(-d,d),(d,d))
+def _outline_fast(surface,font,text,pos,color,outline=(0,0,0),width=4,center=True):
+    base,mask=_utils._text_layers(font,text,tuple(color),tuple(outline))
+    if surface is not screen or base.get_width()*base.get_height()>=8192:
+        return _outline_native(surface,font,text,pos,color,outline,width,center)
+    rect=base.get_rect()
+    xy=(round(pos[0]),round(pos[1]))
+    if center: rect.center=xy
+    else: rect.topleft=xy
+    layers=[(mask,(rect.x+x,rect.y+y)) for x,y in _outline_offsets(width)]
+    layers.append((base,rect))
+    surface.blits(layers,False)
+    return rect
+_ui.draw_text_outline=_outline_fast
+
+# Ghosts are full-size subsurfaces with independent opacity. Their parent
+# pixels never change. Weak keys release row bounds along with each frame.
+from weakref import WeakKeyDictionary
+from game.entities import Character as _Actor
+_rows = WeakKeyDictionary()
+_ghost_draw = _Actor.draw_ghosts
+class _GhostTarget:
+    def blit(self,image,rect):
+        parent=image.get_parent()
+        if parent is None or rect.w*rect.h<8192 or image.get_size()!=parent.get_size():
+            return screen.blit(image,rect)
+        visible=rect.clip(screen.get_clip())
+        if not visible or not image.get_alpha(): return visible
+        bounds=_rows.get(parent)
+        if bounds is None:
+            if image.get_masks() not in ((255,65280,16711680,4278190080),(16711680,65280,255,4278190080)) or image.get_colorkey() is not None:
+                return screen.blit(image,rect)
+            bounds=webHost.visibleRows(parent._pixels_address,parent.get_pitch()//4,rect.w,rect.h)
+            _rows[parent]=bounds
+        dx,dy=visible.x-rect.x,visible.y-rect.y
+        pitch=image.get_pitch()//4
+        webHost.blend(screen._pixels_address,image._pixels_address+(dy*pitch+dx)*4,
+                      pitch,visible.x,visible.y,visible.w,visible.h,image.get_alpha(),
+                      image.get_masks()[0]!=255,bounds,dx,dy)
+        return visible
+_ghost_target=_GhostTarget()
+def _draw_ghosts(self,surface,camera):
+    if self.ghosts:
+        _ghost_draw(self,_ghost_target if surface is screen else surface,camera)
+_Actor.draw_ghosts=_draw_ghosts
 `);
     for(const name of ['setup','movement','command','frame','teardown','shuffle','expansion'])this.api[name]=this.py.globals.get(name);
     this.stats.boot=Math.round(performance.now()-t);
@@ -223,10 +297,11 @@ pg.image.load = browser_sprite
     AudioBus.buffers.delete(name);
   },
   async mount(entries){
-    const fs=this.py.FS, paths=[], jobs=[];
+    const fs=this.py.FS, paths=[], jobs=[], dirs=new Set();
     for(const [name,b64] of entries){
       const bytes=typeof b64==='string'?decode(b64):b64;
-      fs.mkdirTree(name.slice(0,name.lastIndexOf('/')));
+      const dir=name.slice(0,name.lastIndexOf('/'));
+      if(!dirs.has(dir)){fs.mkdirTree(dir);dirs.add(dir)}
       if(bytes.img){
         this.bitmaps.set(name,bytes);
         fs.writeFile(name,new Uint8Array());
@@ -257,6 +332,13 @@ pg.image.load = browser_sprite
     return [...keys];
   },
   async prepare(opt,report=()=>{},signal,lineup){
+    // A cancelled mount can still be finishing decodeAudioData.
+    while(this.preparing)await this.preparing.catch(()=>{});
+    const work=this.prepareMatch(opt,report,signal,lineup);
+    this.preparing=work;
+    try{return await work}finally{this.preparing=null}
+  },
+  async prepareMatch(opt,report,signal,lineup){
     const t=performance.now();
     signal?.throwIfAborted();
     const needed=new Set(this.needed(opt.ids));
@@ -269,24 +351,34 @@ pg.image.load = browser_sprite
       }
       this.packs.delete(key);
     }
-    let i=0;
-    for(const key of needed){
-      signal?.throwIfAborted();
-      report(key,++i,needed.size);
-      if(this.packs.has(key))continue;
-      const entries=await (typeof Units==='undefined'?readPack(key):Units.unpack(key));
-      if(signal?.aborted){
-        for(const [,data] of entries)data.img?.close();
-        signal.throwIfAborted();
+    const keys=[...needed].filter(key=>!this.packs.has(key));
+    const read=key=>typeof Units==='undefined'?readPack(key):Units.unpack(key);
+    const close=entries=>{for(const [,data] of entries)data.img?.close()};
+    // Decompress at most one extra pack while audio from the current pack
+    // is decoding. Keep virtual FS writes serial, including after a cancel.
+    let ahead=null;
+    try{
+      for(let i=0;i<keys.length;i++){
+        signal?.throwIfAborted();
+        const key=keys[i];
+        report(key,i+1,keys.length);
+        const pending=ahead;
+        ahead=null;
+        const entries=await (pending||read(key));
+        if(signal?.aborted){close(entries);signal.throwIfAborted()}
+        if(i+1<keys.length&&typeof Units!=='undefined'&&Units.enabled){
+          ahead=read(keys[i+1]);
+          ahead.catch(()=>{}); // Errors are propagated on the next iteration.
+        }
+        const files=await this.mount(entries);
+        if(signal?.aborted){
+          for(const name of files)this.drop(name);
+          signal.throwIfAborted();
+        }
+        this.packs.set(key,files);
       }
-      const files=await this.mount(entries);
-      if(signal?.aborted){
-        for(const name of files)this.drop(name);
-        signal.throwIfAborted();
-      }
-      this.packs.set(key,files);
-    }
-    report('start',i,i);
+    }finally{if(ahead)ahead.then(close,()=>{})}
+    report('start',needed.size,needed.size);
     if(lineup)await lineup;
     await nextPaint();
     signal?.throwIfAborted();

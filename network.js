@@ -10,7 +10,7 @@ async function downloadEngine(report){
   const update=label=>report(label,done,total);
   update('下载引擎');
   // Mirrors serve immutable copies. The local manifest authenticates every block.
-  const revision='85a31ec9ae8f92d8af7f813652d2e02d162f4fda';
+  const revision='33d8d26ff2ca4db461e7a5201b05a007e540ac30';
   const routes=[{name:'原站',base:new URL('./',location.href).href}];
   if(location.hostname==='cycle-zhao.github.io'&&location.pathname.startsWith('/limbus-duel/')){
     for(const name of ['Gcore','Fastly']){
@@ -20,7 +20,7 @@ async function downloadEngine(report){
   for(const route of routes)Object.assign(route,{rate:0,active:0,tried:false,until:0});
   // Keep the proxy out of normal route selection and speed races.
   const backup={name:'GH-Proxy',rate:0,active:0,until:0,
-    base:'https://gh-proxy.com/https://raw.githubusercontent.com/Cycle-Zhao/limbus-duel/03bdacdbd226306459ed97cb8667d62300d38a0b/'};
+    base:'https://gh-proxy.com/https://raw.githubusercontent.com/Cycle-Zhao/limbus-duel/'+revision+'/'};
   const progress=new Map();
   function showRoute(label){
     report(label,done+[...progress.values()].reduce((a,b)=>a+b,0),total);
@@ -48,7 +48,7 @@ async function downloadEngine(report){
       const refresh=()=>{clearTimeout(timer);timer=setTimeout(()=>controller.abort(),route===backup?18000:9000)};
       try{
         refresh();
-        const base=folder==='effects/'?route.base.replace('@'+revision+'/', '@main/'):route.base;
+        const base=route.base;
         const res=await fetch(base+folder+key+'.bin',{signal:controller.signal,credentials:'omit',referrerPolicy:'no-referrer'});
         if(!res.ok)throw Error('HTTP '+res.status);
         const reader=res.body.getReader();

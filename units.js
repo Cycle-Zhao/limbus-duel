@@ -135,34 +135,50 @@ const Units=(()=>{
   }
   async function unpack(id){
     if(!enabled)return readPack(id);
-    const parts=await schedule(id).promise;
+    const job=schedule(id),quality=level;
+    const parts=await job.promise;
     if(parts.error)throw parts.error;
     const chunks=await Promise.all(parts.map(part=>new Response(new Blob([part]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()));
-    const buffer=await new Blob(chunks).arrayBuffer(),view=new DataView(buffer);
+    // The records can straddle compressed blocks. Keep just one joined copy.
+    const buffer=chunks.length===1?chunks[0]:new ArrayBuffer(chunks.reduce((sum,b)=>sum+b.byteLength,0));
+    if(chunks.length>1){
+      const bytes=new Uint8Array(buffer);
+      let at=0;
+      for(const part of chunks){bytes.set(new Uint8Array(part),at);at+=part.byteLength}
+    }
+    chunks.length=0;
+    const view=new DataView(buffer);
     const decoder=new TextDecoder(),entries=[];
     for(let offset=0;offset<buffer.byteLength;){
       const n=view.getUint16(offset,true),length=view.getUint32(offset+2,true);
       offset+=6;
       const name=decoder.decode(new Uint8Array(buffer,offset,n));
       offset+=n;
-      entries.push([name,new Uint8Array(buffer.slice(offset,offset+length))]);
+      entries.push([name,(/\.(wav|ogg)$/i.test(name)?new Uint8Array(buffer.slice(offset,offset+length)):new Uint8Array(buffer,offset,length))]);
       offset+=length;
     }
-    jobs.delete(id);
-    if(level!==1){
+    if(quality!==1){
       // Restore the exact original canvas bounds before pygame reads its anchors.
       let cursor=0;
       async function restore(){
         while(cursor<entries.length){
+          if(job.cancelled)return;
           const row=entries[cursor++],bytes=row[1];
-          if(!row[0].endsWith('.png')||bytes.length<12||new DataView(bytes.buffer).getUint32(0)!==0x4c513031)continue;
-          const header=new DataView(bytes.buffer);
+          if(!row[0].endsWith('.png')||bytes.length<12||new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength).getUint32(0)!==0x4c513031)continue;
+          const header=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
           const img=await createImageBitmap(new Blob([bytes.subarray(12)],{type:'image/webp'}));
           row[1]={img,w:header.getUint32(4,true),h:header.getUint32(8,true)};
         }
       }
-      await Promise.all([restore(),restore(),restore()]);
+      const results=await Promise.allSettled([restore(),restore(),restore()]);
+      const failed=results.find(r=>r.status==='rejected');
+      if(failed||job.cancelled){
+        if(jobs.get(id)===job)jobs.delete(id);
+        for(const [,data] of entries)data.img?.close();
+        throw failed?.reason||Error('阵容已变更');
+      }
     }
+    if(jobs.get(id)===job)jobs.delete(id);
     return entries;
   }
   function toggle(){
