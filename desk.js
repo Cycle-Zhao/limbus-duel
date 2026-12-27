@@ -259,8 +259,6 @@ world.events.subscribe('match_end', _web_end)
     try{seen=localStorage.getItem(seenKey)==='1'}catch{}
     const hint=put($('battle'),'div','', 'qualityHint');
     hint.hidden=true;
-    put(hint,'span','老老实实用极速模式很枯燥吧');
-    put(hint,'span','点开"..."利用现在的时间加载更高的画质吧( •̀ .̫ •́ )✧');
     function position(){
       if(hint.hidden)return;
       const stage=$('stage').getBoundingClientRect(),controls=document.querySelector('#battle .controls').getBoundingClientRect();
@@ -292,78 +290,185 @@ world.events.subscribe('match_end', _web_end)
       try{localStorage.setItem(seenKey,'1')}catch{}
     }
     addEventListener('storage',e=>{if(e.key===seenKey&&e.newValue==='1'){seen=true;hide()}});
-    function stop(s){
-      if(!s?.job)return;
-      s.job.abort();s.job=null;s.status='已停止';render(s);
+    const labels=['低画质','原画质'],autoKey='limbus-quality-auto',targetKey='limbus-quality-target';
+    let auto=true,target=0,task=null,barTimer,panel,status='',pending=Promise.resolve();
+    try{
+      auto=localStorage.getItem(autoKey)!=='0';
+      target=Number(localStorage.getItem(targetKey))===1?1:Number(localStorage.getItem(targetKey))===2?2:0;
+    }catch{}
+    function remember(next){
+      target=next;
+      try{localStorage.setItem(targetKey,String(next))}catch{}
     }
-    function end(){
-      hide();stop(current);current=null;
+    function notify(first,second){
+      hide();
+      hint.replaceChildren();put(hint,'span',first);
+      if(second)put(hint,'span',second);
+      hint.hidden=false;position();timer=setTimeout(hide,5000);
+    }
+    function progress(value){
+      clearTimeout(barTimer);
+      $('extra').style.setProperty('--warm',value+'%');
+      if(value===100)barTimer=setTimeout(()=>progress(0),2000);
+    }
+    function stop(){
+      if(task){
+        task.part?.abort();task.wake?.();task=null;
+        status='已停止';progress(0);render();
+      }
+      return pending;
+    }
+    function end(){hide();current=null;panel=null}
+    function groupsFor(ids){
+      const groups=Engine.needed(ids);
+      const first=special?.split??(special?1:split());
+      const relay=['team_relay','boss_relay'].includes(special?.mode??mode?.id);
+      const priority=['common','prescript_fx',ids[0],relay?ids[first]:ids[1]];
+      return [...new Set([...priority.filter(id=>groups.includes(id)),...groups])];
+    }
+    async function refresh(s){
+      try{
+        const plan=await Units.cachePlan(s.groups);
+        if(s===current)s.plan=plan;
+      }catch{if(s===current)s.error='缓存不可用'}
+      render();
     }
     async function begin(ids){
-      end();
-      if(Units.level!==0||$('extra').hidden||!Units.enabled||!window.caches)return;
-      const s=current={job:null,plan:null,status:'',box:null};
-      try{
-        const plan=await Units.cachePlan(Engine.needed(ids));
-        if(current!==s)return;
-        s.plan=plan;
-        if(!seen&&plan[0].parts.length&&view==='battle'&&!document.hidden){
-          hint.hidden=false;position();timer=setTimeout(hide,5000);
-        }
-      }catch{s.status='缓存不可用'}
-      render(s);
+      end();if(!task)status='';
+      if(Units.level===1||$('extra').hidden||!Units.enabled||!window.caches)return;
+      const s=current={groups:groupsFor(ids),levels:Units.level===0?[0,1]:[1]};
+      await refresh(s);
+      if(s===current&&Units.level===0&&!seen&&s.plan?.[0].left&&view==='battle'&&!document.hidden)
+        notify('老老实实用极速模式很枯燥吧','点开"..."利用现在的时间加载更高的画质吧( •̀ .̫ •́ )✧');
     }
-    function render(s){
-      if(current!==s||!s.box?.isConnected)return;
-      for(const [i,b] of s.buttons.entries()){
-        const group=s.plan?.[i],n=group?.left;
-        b.disabled=!n||!!s.job;
-        b.textContent=['后台加载低画质','后台加载原画质'][i]+(!group?'':n?' · '+(n/1e6).toFixed(2)+' MB':' · 已缓存');
+    const same=(job,s)=>s&&job.groups.length===s.groups.length&&s.groups.every(id=>job.groups.includes(id));
+    function render(){
+      if(!panel?.box.isConnected)return;
+      const {buttons,meter,label,cancel}=panel;
+      for(const [i,b] of buttons){
+        const group=current?.plan?.[i],n=group?.left;
+        b.disabled=!n||!!current?.checking||(task?.i===i&&same(task,current));
+        b.textContent='后台加载'+labels[i]+(!group?'':n?' · '+(n/1e6).toFixed(2)+' MB':' · 已缓存');
       }
-      s.cancel.hidden=s.meter.hidden=!s.job;
-      s.label.textContent=s.status;
-      if(s.job)s.meter.value=s.progress;
+      cancel.hidden=meter.hidden=!task;
+      label.textContent=current?.error||status;
+      if(task)meter.value=task.percent;
+    }
+    function delay(job,ms){
+      return new Promise(resolve=>{
+        const timer=setTimeout(done,ms);
+        function done(){clearTimeout(timer);job.wake=null;resolve()}
+        job.wake=done;
+      });
+    }
+    addEventListener('online',()=>task?.wake?.());
+    function blocked(){
+      return view==='loading'||Units.foreground||!navigator.onLine||
+        (view==='battle'&&!paused&&fps<20);
+    }
+    async function pump(job){
+      const {group,i,groups}=job,goal=group.left;
+      let failures=0;
+      while(task===job&&group.parts.length){
+        if(blocked()){
+          status=labels[i]+' · '+(navigator.onLine?'等待空闲':'等待联网');render();
+          await delay(job,500);continue;
+        }
+        status=labels[i]+' · '+job.percent+'%';render();
+        const part=group.parts[0],ctrl=job.part=new AbortController();
+        try{
+          await Units.cachePart(group.folder,part,ctrl.signal);
+        }catch(e){
+          if(task!==job)return;
+          if(ctrl.signal.aborted)continue;
+          if(e.name==='QuotaExceededError'||++failures>5)throw e;
+          status=labels[i]+' · 等待重试';render();
+          await delay(job,Math.min(30000,1500*2**(failures-1)));continue;
+        }finally{job.part=null}
+        if(task!==job)return;
+        failures=0;group.parts.shift();group.left-=part[1];
+        const other=current?.plan?.[i];
+        if(other&&other!==group){
+          const idx=other.parts.findIndex(p=>p[0]===part[0]);
+          if(idx>=0){other.parts.splice(idx,1);other.left-=part[1]}
+        }
+        job.percent=Math.floor(100*(goal-group.left)/goal);
+        status=labels[i]+' · '+job.percent+'%';progress(job.percent);render();
+        if(group.left)await delay(job,view!=='battle'||paused?15:fps<30?900:fps<45?350:80);
+      }
+      if(task!==job)return;
+      const plan=await Units.cachePlan(groups);
+      if(task!==job)return;
+      if(plan[i].left)throw Error('缓存不完整');
+      task=null;status=labels[i]+' · 已缓存';
+      if(auto&&job.apply)remember(i===1||target===1?1:2);
+      if(view==='battle'&&same(job,current)&&current.levels.includes(i))
+        notify(labels[i]+'预加载完成(oﾟvﾟ)ノ',auto&&job.apply?'下一场自动切换':'');
+      if(current)await refresh(current);
     }
     async function run(s,i){
-      if(current!==s||s.job||!s.plan?.[i].left)return;
-      const group=s.plan[i],goal=group.left,job=s.job=new AbortController();
-      const update=()=>{
-        s.progress=(goal-group.left)/goal;
-        s.status=['低画质','原画质'][i]+' · '+Math.floor(s.progress*100)+'%';
-        render(s);
-      };
-      update();
+      if(s!==current||s.checking||!s.plan?.[i].left)return;
+      s.checking=true;s.error='';render();
       try{
-        while(group.parts.length){
-          job.signal.throwIfAborted();
-          const part=group.parts[0];
-          await Units.cachePart(group.folder,part,job.signal);
-          if(job!==s.job)return;
-          group.parts.shift();group.left-=part[1];update();
-          if(group.parts.length)await new Promise(r=>setTimeout(r,80));
-        }
-        s.status='已缓存';
-      }catch(e){
-        if(job===s.job)s.status=e.name==='QuotaExceededError'?'缓存空间不足':'加载失败，点击重试';
-      }finally{if(job===s.job){s.job=null;render(s)}}
+        let space;
+        try{space=await navigator.storage?.estimate?.()}catch{}
+        if(s!==current||!dialog.open||!s.box.isConnected||!s.plan[i].left)return;
+        if(space&&space.quota-space.usage<s.plan[i].left){s.error='缓存空间不足';return}
+        const previous=stop();
+        const job=task={i,groups:s.groups,group:s.plan[i],percent:0,apply:true};
+        autoPause=true;dialog.close();
+        pending=previous.then(()=>pump(job)).catch(e=>{
+          if(task!==job)return;
+          task=null;progress(0);
+          status=e.name==='QuotaExceededError'?'缓存空间不足':'加载失败，点击重试';
+        }).finally(render);
+      }finally{s.checking=false;render()}
     }
+    function controls(box,buttons){
+      const meter=put(box,'progress');meter.max=100;
+      const label=put(box,'small');label.setAttribute('role','status');
+      panel={box,buttons,meter,label,cancel:button(box,'停止',stop)};
+      render();
+    }
+    function monitor(){if(task)controls(put(body,'div','','qualityCache'),[])}
     function menu(){
       const s=current;
       if(!s)return;
-      s.box=put(body,'div','','qualityCache');
-      s.buttons=[0,1].map(i=>button(s.box,'',()=>run(s,i)));
-      s.meter=put(s.box,'progress');s.meter.max=1;
-      s.label=put(s.box,'small');s.label.setAttribute('role','status');
-      s.cancel=button(s.box,'停止',()=>stop(s));
-      render(s);
+      const box=s.box=put(body,'div','','qualityCache');
+      const buttons=s.levels.map(i=>[i,button(box,'',()=>run(s,i))]);
+      const label=put(box,'label'),check=put(label,'input');
+      check.type='checkbox';check.checked=auto;
+      label.append('下一场自动应用已下载画质');
+      check.onchange=()=>{
+        auto=check.checked;
+        try{localStorage.setItem(autoKey,auto?'1':'0')}catch{}
+        if(auto&&task)task.apply=true;
+        if(auto&&s.plan&&!s.plan[1].left)remember(1);
+        else if(auto&&s.plan&&!s.plan[0].left&&Units.level===0)remember(2);
+      };
+      controls(box,buttons);refresh(s);
     }
-    return {begin,end,opened,menu};
+    function manual(){remember(0);if(task)task.apply=false}
+    const canUpgrade=base=>auto&&(target===1&&base!==1||target===2&&base===0);
+    async function choose(ids,base=Units.preferred){
+      if(!canUpgrade(base))return base;
+      try{
+        const plan=await Units.cachePlan(Engine.needed(ids));
+        if(target===1&&!plan[1].left)return 1;
+        if(base===0&&!plan[0].left)return 2;
+      }catch{}
+      return base;
+    }
+    return {begin,end,opened,menu,monitor,stop,manual,choose,canUpgrade,
+      yield(){task?.part?.abort()},
+      clear(){manual();return stop()}};
   })();
   $('extra').onclick=()=>{
     warm.opened();
     autoPause=!paused;if(autoPause)setPause(true);
     open('BATTLE CONTROLS','战斗操作');
-    button(body,Desk.manual?'恢复自动施放':'改为手动施放',()=>{dialog.close();setPause(false);command('KeyM')});
+    const locked=special?.cup||special?.replay;
+    if(!locked)button(body,Desk.manual?'恢复自动施放':'改为手动施放',()=>{dialog.close();setPause(false);command('KeyM')});
     button(body,document.fullscreenElement?'退出全屏':'横屏全屏',()=>{dialog.close();$('full').click()});
     if(navigator.wakeLock){
       const btn=button(body,'',()=>{stay=!stay;label()});
@@ -371,7 +476,7 @@ world.events.subscribe('match_end', _web_end)
     }
     button(body,AudioBus.muted?'恢复声音':'静音',()=>{$('sound').click();dialog.close()});
     warm.menu();
-    put(body,'p','手动模式下，① 和 ② 对应场上前两名角色。全屏、旋转及亮屏效果取决于设备支持。');
+    if(!locked)put(body,'p','手动模式下，① 和 ② 对应场上前两名角色。全屏、旋转及亮屏效果取决于设备支持。');
   };
   dialog.addEventListener('close',()=>{if(autoPause&&view==='battle'&&paused&&!document.hidden)setPause(false);autoPause=false});
   let lowFrames=0,warned=false;

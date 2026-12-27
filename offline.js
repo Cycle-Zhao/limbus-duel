@@ -86,6 +86,7 @@
     $('stopCache').hidden=false;
     body.querySelectorAll('button:not(#stopCache)').forEach(b=>b.disabled=true);
     try{
+      await Desk.warm.stop();
       const store=await stores();
       async function worker(){
         while(queue.length&&!job.signal.aborted){
@@ -130,6 +131,7 @@
     if(task||!confirm('清理本游戏的引擎、人格和音乐缓存？保留页面、战绩和收藏。下次对战需联网重新下载。'))return;
     task=new AbortController();
     try{
+      await Desk.warm.clear();
       if(boot)await boot;
       for(const db of Object.values(await stores())){
         for(const req of await db.keys())if(req.url.startsWith(base))await db.delete(req);
@@ -143,6 +145,7 @@
     open('OFFLINE  /  STORAGE','离线资源');
     if(!available){put(body,'p','请使用支持离线缓存的浏览器打开 HTTPS 游戏网址。双击本地完整版无需另行安装。');return}
     put(body,'b','当前画质　'+['极速','原画质','低画质'][Units.level]);
+    Desk.warm.monitor();
     put(body,'p','正在检查资源…').id='storageSummary';
     put(body,'progress').id='storageMeter';
     put(body,'p','').id='storageSize';

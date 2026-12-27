@@ -384,7 +384,7 @@ _Actor.draw_ghosts=_draw_ghosts
     signal?.throwIfAborted();
     // Python parses integer literals exactly, including seeds beyond JS safe integers.
     let payload=JSON.stringify(opt);
-    if(opt.replay && opt.replaySeed!=null){
+    if((opt.replay||opt.rules) && opt.replaySeed!=null){
       const seed=opt.replaySeed;
       if(typeof seed!=='string'||!/^(0|[1-9][0-9]{0,19})$/.test(seed)||BigInt(seed)>18446744073709551615n)throw Error('无效种子');
       payload='{"seed":'+seed+','+payload.slice(1);

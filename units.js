@@ -37,7 +37,7 @@ const Units=(()=>{
         if(job.cancelled)throw Error('已停止');
         // Reuse complete ranges after a broken connection.
         offset=offset>=size?0:Math.floor(offset/65536)*65536;
-        if(!hit&&!attempt&&job.folder!=='units/'&&window.fetchUnitBlock){
+        if(!hit&&!attempt&&window.fetchUnitBlock){
           clearTimeout(clock);
           bytes.set(await window.fetchUnitBlock(job.folder,hash,size,stop.signal));
           offset=size;
@@ -205,15 +205,21 @@ const Units=(()=>{
     if(jobs.get(id)===job)jobs.delete(id);
     return entries;
   }
-  function toggle(){
+  let preferred=level;
+  function use(next){
+    if(level===next)return;
     clearTimeout(timer);
     select([]);
     for(const paths of Engine.packs.values())for(const name of paths){
       Engine.drop(name);
     }
     Engine.packs.clear();
-    level=(level+1)%levels.length;
+    level=next;
     unitIndex=levels[level];
+  }
+  function toggle(){
+    preferred=(preferred+1)%levels.length;
+    use(preferred);
     try{localStorage.setItem('limbus-quality-v5',String(level))}catch{}
   }
   const effects=new Map();
@@ -248,6 +254,6 @@ const Units=(()=>{
     try{await Promise.race([Promise.all(sounds),new Promise(r=>timer=setTimeout(r,3000))])}
     finally{clearTimeout(timer)}
   }
-  return {cachePlan,cachePart,cancel(){clearTimeout(timer);if(enabled)select([])},preview,prepare,unpack,enabled,toggle,loadAudio,get low(){return level===2},get level(){return level}};
+  return {use,get preferred(){return preferred},get foreground(){return running>0||waiting.length>0},cachePlan,cachePart,cancel(){clearTimeout(timer);if(enabled)select([])},preview,prepare,unpack,enabled,toggle,loadAudio,get low(){return level===2},get level(){return level}};
 })();
 

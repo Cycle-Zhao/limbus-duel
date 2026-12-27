@@ -22,7 +22,7 @@ function recordPlay(event,more={}){
           const {mode,ids,split}=JSON.parse(atob(matchCode.slice(4)));
           const seed=Engine.py.runPython("str(world.config['seed'])");
           const setup=matchSetup(special);
-          matchCode='LD1.'+btoa(JSON.stringify({mode,ids,split,seed,setup,version:20}));
+          matchCode='LD1.'+btoa(JSON.stringify({mode,ids,split,seed,setup,version:21}));
         }catch(err){console.warn(err)}
       }
     }
@@ -37,7 +37,7 @@ function recordPlay(event,more={}){
       const mode=special?(r?'sandbox':'cup'):more.mode;
       const split=r?special.split:undefined;
       const {ids,seed,setup}=more;
-      matchCode='LD1.'+btoa(JSON.stringify({mode,ids,split,seed,setup,version:20}));
+      matchCode='LD1.'+btoa(JSON.stringify({mode,ids,split,seed,setup,version:21}));
     }catch(err){console.warn('无法取得对局配置',err)}
   }
   if(special){Signals.trace(event,{ms,stage:loadStage,...more,split:special.split,mode:special.rules?'sandbox':'cup'});return}
@@ -60,6 +60,8 @@ function message(s,ms=2200){
 function show(name){
   if(view==='battle'&&name!=='battle')Desk.warm.end();
   view=name;
+  if(name==='loading')Desk.warm.yield();
+  if(name==='draft'||name==='modes')Units.use(Units.preferred);
   if($('quality'))$('quality').hidden=!window.isSecureContext||typeof Units==='undefined'||!Units.enabled||!['modes','draft'].includes(view);
   if(name==='modes'&&typeof Units!=='undefined')Units.preview([]);
   for(const id of ['modes','draft','loading','battle'])$(id).hidden=name!==id;
@@ -88,7 +90,7 @@ if(typeof Units!=='undefined'&&Units.enabled&&$('quality')){
   }
   btn.onclick=()=>{
     if(!['modes','draft'].includes(view))return;
-    Units.toggle();renderQuality();Signals.trace('quality',{q:Units.level});
+    Desk.warm.manual();Units.toggle();renderQuality();Signals.trace('quality',{q:Units.level});
     if(view==='draft')Units.preview(Engine.needed(slots));
     message(['极速 · 同步加载音效','已恢复原画质','低画质 · 图片宽高减半'][Units.level]);
   };
@@ -239,19 +241,23 @@ function returnFromMatch(){
   const old=special;special=null;rate=1;
   if(old){show(old.from);old.back()}else show('draft');
 }
-async function start(opt=null){
-  if(!opt&&(view!=='draft'||slots.includes(null)))return;
+async function start(opt=null,restart=null){
+  if(!restart&&!opt&&(view!=='draft'||slots.includes(null)))return;
   special=opt;
   const ids=opt?.ids||slots;
-  rate=opt?.rate||1;
+  if(!restart)rate=opt?.rate||1;
   $('cancelLoad').textContent=opt?'‹　返回':'‹　返回选人';
   const {signal}=loadController=new AbortController();
   clearSlow();
   slowTimer=setTimeout(()=>{if(!signal.aborted&&view==='loading')$('slow').hidden=false},5000);
-  loadStage='engine';loadTime=performance.now();recordPlay('load',{mode:opt?'duel':chain?'chain':mode.id,q:Units.level,ids:ids.map(id=>DATA.order.indexOf(id))});
-  Desk.versus(opt);
+  loadStage='engine';loadTime=restart?null:performance.now();
   show('loading');$('loadName').textContent=engineStatus||'正在启动战斗引擎';$('progress').removeAttribute('value');
   try{
+    const level=restart?.level??(opt?.preview?Units.preferred:await Desk.warm.choose(ids));
+    if(signal.aborted)return;
+    Units.use(level);
+    if(!restart)recordPlay('load',{mode:opt?'duel':chain?'chain':mode.id,q:level,ids:ids.map(id=>DATA.order.indexOf(id))});
+    Desk.versus(opt);
     const lineup=opt?.preview?null:waitForLineup(signal);
     const ready=await ensure();
     if(signal.aborted)return;
@@ -261,7 +267,7 @@ async function start(opt=null){
     }
     $('random').innerHTML=icon('die')+'随机补满';
     loadStage='assets';
-    await Engine.prepare(opt?{mode:'duel',size:1,...opt}:{mode:mode.id,ids:[...slots],size,chain},(key,i,count)=>{
+    await Engine.prepare(opt?{mode:'duel',size:1,...opt,...(restart?{replaySeed:restart.seed}:{})}:{mode:mode.id,ids:[...slots],size,chain},(key,i,count)=>{
       if(signal.aborted)return;
       loadStage=key==='audio'?'audio':key==='bytes'?'assets':key==='start'?'start':'decode';
       if(key==='audio'){$('loadName').textContent='准备战斗音效';$('progress').removeAttribute('value');return}
@@ -274,23 +280,34 @@ async function start(opt=null){
       $('loadName').textContent=key==='start'?'准备入场':'载入'+(DATA.roster[key]?.name||'公共资源')+'　'+i+' / '+count;
     },signal,lineup);
     if(signal.aborted)return;
+    if(restart?.round){
+      Engine.py.globals.set('_previous_rounds',restart.reports);
+      Engine.py.runPython(`
+world.gauntlet_index = ${restart.round}
+world.config['gauntlet']['index'] = world.gauntlet_index
+world.config['characters'] = [dict(world.gauntlet_challenger), dict(world.gauntlet_opponents[world.gauntlet_index])]
+world.reports = _previous_rounds
+del _previous_rounds
+world.reset_match()`);
+    }
     $('auto').textContent='自动战斗';$('skillBar').hidden=true;
     Desk.manual=false;show('battle');setPause(false);$('fps').textContent='';fps=60;
     $('rateBtn').hidden=!opt||!!opt.preview;$('rateBtn').textContent=rate+'×';
-    $('reset').hidden=$('extra').hidden=!!opt?.preview||!!opt?.cup||!!opt?.replay;
+    $('extra').hidden=!!opt?.preview;
+    $('reset').hidden=!!opt?.preview||!!opt?.cup||!!opt?.replay;
     $('exit').textContent=opt?'‹ 返回':'‹ 选人';
     if(!opt?.preview&&AudioBus.player&&!AudioBus.player.paused)AudioBus.player.restart().catch(console.warn);
     if(document.hidden)setPause(true);
     Engine.tick(0,60);
     if(!opt)Desk.begin();
     else{Desk.manual=opt.rules?.auto===false;$('skillBar').hidden=!Desk.manual}
-    recordPlay('battle',opt?{q:Units.level,ids:ids.map(id=>DATA.order.indexOf(id))}:Desk.entry());loadTime=null;
+    recordPlay(restart?'rematch':'battle',opt?{q:Units.level,ids:ids.map(id=>DATA.order.indexOf(id))}:Desk.entry());loadTime=null;
     Desk.warm.begin(ids);
     playedMs=0;elapsedStamp=performance.now();
     last=stamp=performance.now();frames=0;
     request=requestAnimationFrame(loop);
   }catch(e){if(!signal.aborted)failed(e)}
-  finally{if(!signal.aborted)clearSlow()}
+  finally{restart?.reports?.destroy();if(!signal.aborted)clearSlow()}
 }
 $('start').onclick=()=>start();
 $('rateBtn').onclick=()=>{rate=rate===4?.5:rate*2;$('rateBtn').textContent=rate+'×'};
@@ -346,11 +363,34 @@ function setPause(on){
   if(on){$('skillBar').hidden=true;AudioBus.ctx?.suspend().catch(console.warn)}
   else{AudioBus.unlock();if(Desk.manual&&!special?.preview&&!special?.cup)$('skillBar').hidden=false}
 }
-function command(code){
+// Reuse the live world for ordinary resets. A texture upgrade needs a clean mount.
+let resetting=false;
+async function rematch(){
+  if(resetting)return;
+  resetting=true;
+  const session=loadController;
+  try{
+    const level=await Desk.warm.choose(special?.ids||slots,Units.level);
+    if(view!=='battle'||session!==loadController||document.querySelector('dialog[open]'))return;
+    if(level===Units.level)return command('KeyR',true);
+    const restart={level};
+    if(special?.rules)restart.seed=Engine.py.runPython("str(world.config['seed'])");
+    if(!special&&chain){
+      restart.round=Engine.py.runPython('world.gauntlet_index');
+      if(restart.round)restart.reports=Engine.py.runPython('world.reports[:world.gauntlet_index]');
+    }
+    cancelAnimationFrame(request);releaseKeys();
+    if(!special)Desk.finish(false);
+    Engine.finish();
+    await start(special,restart);
+  }finally{resetting=false}
+}
+function command(code,ready=false){
   if(view!=='battle')return;
   if(code==='Escape')return leave();
-  if(special?.replay&&code==='KeyR')return;
+  if(special?.replay&&!['Space','KeyH'].includes(code))return;
   if((special?.preview||special?.cup)&&code!=='Space')return;
+  if(code==='KeyR'&&!ready&&Desk.warm.canUpgrade(Units.level))return rematch();
   if(code==='KeyH')return $('guide').click();
   if(code==='Space')return setPause(!paused);
   if(paused&&code!=='KeyR')return;

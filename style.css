@@ -230,3 +230,8 @@ body{padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-i
 .qualityCache button{padding:6px 12px;font-size:13px;color:var(--gold)}
 .qualityCache small{color:var(--muted)}
 .qualityCache progress{height:5px;accent-color:var(--gold)}
+
+#extra{position:relative}
+#extra::after{content:"";position:absolute;bottom:0;left:0;height:2px;background:var(--gold);width:var(--warm,0%);pointer-events:none}
+.qualityCache label{display:flex;align-items:center;gap:5px;width:100%;font-size:13px;color:var(--muted)}
+.qualityCache input[type=checkbox]{width:16px;height:16px;accent-color:var(--gold)}
