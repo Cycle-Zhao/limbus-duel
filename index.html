@@ -31,6 +31,73 @@
 </header>
 <main id="modes">
   <div class="heading"><div><small>MODE SELECT</small><h1>选择对战模式</h1></div><div class="rail"></div><b id="counter">01 / 05</b></div>
+<!-- menu-update:start -->
+<aside id="menuUpdate" hidden style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 12px;border:1px solid #986535;border-left:3px solid #e4ac59;background:linear-gradient(110deg,#362415,#1b1715)">
+  <strong role="status" style="font-size:14px;color:#f8d6a0">新版本已就绪</strong>
+  <button type="button" style="flex:none;background:#e8b364;color:#25170d;font-weight:700;padding:0 14px">立即更新</button>
+</aside>
+<script>
+(()=>{
+  const sw=navigator.serviceWorker;
+  let initial=sw?.controller;
+  // A new visitor has no previous controller. First installation isn't an update.
+  if(location.protocol==='file:'||!sw)return;
+  const bar=document.getElementById('menuUpdate'),label=bar.querySelector('strong'),action=bar.querySelector('button');
+  let applying=false,timeout,reg;
+  const home=()=>!document.getElementById('modes').hidden&&!document.querySelector('dialog[open]');
+  function render(){
+    const changed=sw.controller&&sw.controller!==initial;
+    bar.hidden=!initial||!(reg?.waiting||changed);
+    if(applying||bar.hidden)return;
+    label.textContent=changed?'新版本已生效，刷新即可使用':'新版本已就绪';
+    action.textContent=changed?'刷新游戏':'立即更新';
+  }
+  function changed(){
+    if(!initial){initial=sw.controller;render();return}
+    clearTimeout(timeout);
+    if(applying&&home()&&sw.controller&&sw.controller!==initial){location.reload();return}
+    applying=false;action.disabled=false;render();
+  }
+  sw.addEventListener('controllerchange',changed);
+  // The legacy Enter shortcut would otherwise start character selection.
+  window.addEventListener('keydown',e=>{
+    if(e.target===action&&e.key==='Enter'){
+      e.preventDefault();e.stopImmediatePropagation();if(!e.repeat)action.click();
+    }
+  },true);
+  action.onclick=()=>{
+    if(applying||!home())return;
+    if(sw.controller&&sw.controller!==initial){location.reload();return}
+    if(!reg?.waiting){render();return}
+    applying=true;action.disabled=true;action.textContent='更新中…';
+    timeout=setTimeout(()=>{
+      changed();
+      if(reg.waiting&&!bar.hidden)label.textContent='更新未完成，请重试';
+    },10000);
+    try{reg.waiting.postMessage('activate')}catch{changed()}
+  };
+  sw.ready.then(r=>{
+    if(r.scope!==new URL('./',location.href).href)return;
+    initial??=sw.controller;reg=r;
+    function watch(){
+      const next=r.installing;
+      next?.addEventListener('statechange',()=>setTimeout(render,50));
+      render();
+    }
+    r.addEventListener('updatefound',watch);watch();
+    addEventListener('pageshow',render);
+    let last=Date.now();
+    document.addEventListener('visibilitychange',()=>{
+      if(document.hidden)return;
+      render();
+      if(Date.now()-last>300000&&!r.waiting&&!r.installing){
+        last=Date.now();r.update().catch(()=>{});
+      }
+    });
+  }).catch(()=>{});
+})();
+</script>
+<!-- menu-update:end -->
   <div id="choices"></div>
   <div class="expLinks"><button id="codexBtn"><b>人格档案</b><span>ARCHIVE</span></button><button id="cupBtn"><b>自动锦标赛</b><span>TOURNAMENT</span></button><button id="labBtn"><b>自定义沙盒</b><span>SANDBOX</span></button></div>
   <div class="actions"><button id="profileBtn"><svg><use href="#crown"/></svg>战绩档案</button>
@@ -79,11 +146,12 @@
 <p>战绩和收藏仅保存在此浏览器。联网版可向 Cloudflare 汇总模式、人格出场和胜负、时长、画质、音乐、加载阶段、线路及网络出口地区，不上传存档。下方总开关控制游戏事件，网页访问统计独立运行。</p>
 <div id="visitSettings" hidden>
 <label><input type="checkbox" id="shareStats"> 游戏统计和游玩明细（默认开启）</label>
-<p>为了测试和完善游戏，联网版从打开游戏起使用本浏览器的随机编号关联回访，记录时间、网络出口地区、模式、选人、画质、音乐、加载、对局与页面切换。明细保留 7 天。取消勾选即可停止后续游戏上报并移除本地编号，已有记录按期清理。感谢喵（｡ӧ◡ӧ｡）~</p></div>
+<p>为了测试和完善游戏，联网版从打开游戏起使用本浏览器的随机编号关联回访，记录时间、网络出口地区、模式、选人、画质、音乐、加载、对局与页面切换。同时记录设备类别、游戏版本和上报线路。明细保留 7 天，未送达事件在本机最多暂存 7 天（500 条），联网后自动补发。取消勾选即停止游戏上报、清空待发记录并移除本地编号，已有记录按期清理。感谢喵（｡ӧ◡ӧ｡）~</p>
+<p role="status" id="deliveryStatus">等待连接</p><button id="deliveryRetry" type="button" disabled>立即重试</button></div>
 <dl><dt>方向键 / Enter</dt><dd>移动选择 / 确认</dd><dt>空格 / R / Esc</dt><dd>暂停或继续 / 重战 / 返回</dd><dt>M / F</dt><dd>自动或手动 / 全屏</dd><dt>1 2 3 4 5</dt><dd>场上第 1 位的技能</dd><dt>8 9 0 7 6</dt><dd>场上第 2 位的技能</dd><dt>G / Tab</dt><dd>切换场地 / 调试信息</dd></dl>
 <form method="dialog"><button class="primary">关闭</button></form></dialog>
 <canvas id="canvas" hidden></canvas>
-<script src="data.js?v=15"></script><script src="network.js?v=16"></script><script src="unit-index.js?v=7"></script><script src="units.js?v=12"></script><script src="platform.js?v=15"></script><script src="music/tracks.js?v=9"></script><script src="events.js?v=16"></script><script src="game.js?v=16"></script>
+<script src="data.js?v=15"></script><script src="network.js?v=16"></script><script src="unit-index.js?v=7"></script><script src="units.js?v=12"></script><script src="platform.js?v=15"></script><script src="music/tracks.js?v=9"></script><script src="events.js?v=17"></script><script src="game.js?v=16"></script>
 <script src="desk.js?v=15"></script><script src="media-index.js?v=12"></script><script src="expansion.js?v=15"></script><script src="offline.js?v=12"></script>
 <!-- Cloudflare Web Analytics -->
 <script type='module' src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "19aeba3500494f06bbfd602f2a57270b"}'></script>

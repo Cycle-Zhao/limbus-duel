@@ -1,13 +1,36 @@
-const revision='73a7f8534c493c9e',assets=["index.html", "icon192.png", "icon512.png", "style.css?v=16", "expansion.css?v=15", "favicon.png", "manifest.webmanifest", "data.js?v=15", "network.js?v=16", "unit-index.js?v=7", "units.js?v=12", "platform.js?v=15", "music/tracks.js?v=9", "events.js?v=16", "game.js?v=16", "desk.js?v=15", "media-index.js?v=12", "expansion.js?v=15", "offline.js?v=12", "faces/donquixote_index.png", "faces/faust_shi.png", "faces/gregor_priest.png", "faces/heathcliff.png", "faces/heathcliff_rouge.png", "faces/ishmael_jeong.png", "faces/mbo_outis.png", "faces/meursault.png", "faces/outis_tcorp.png", "faces/rodion_tears.png", "faces/ryoshu.png", "faces/sinclair_wax.png", "faces/yisang.png", "faces/yisang_index_father.png", "faces/yisang_wcorp.png"],music=["music/reunion.mp3", "music/alaya.mp3", "music/bari.mp3", "music/gears.mp3", "music/rouge.mp3"];
+const revision='926d7f4b3ecf5bfc',assets=["index.html", "icon192.png", "icon512.png", "style.css?v=16", "expansion.css?v=15", "favicon.png", "manifest.webmanifest", "data.js?v=15", "network.js?v=16", "unit-index.js?v=7", "units.js?v=12", "platform.js?v=15", "music/tracks.js?v=9", "events.js?v=17", "game.js?v=16", "desk.js?v=15", "media-index.js?v=12", "expansion.js?v=15", "offline.js?v=12", "faces/donquixote_index.png", "faces/faust_shi.png", "faces/gregor_priest.png", "faces/heathcliff.png", "faces/heathcliff_rouge.png", "faces/ishmael_jeong.png", "faces/mbo_outis.png", "faces/meursault.png", "faces/outis_tcorp.png", "faces/rodion_tears.png", "faces/ryoshu.png", "faces/sinclair_wax.png", "faces/yisang.png", "faces/yisang_index_father.png", "faces/yisang_wcorp.png"],music=["music/reunion.mp3", "music/alaya.mp3", "music/bari.mp3", "music/gears.mp3", "music/rouge.mp3"];
 // The build supplies revision, assets and music. All keys stay inside this Pages project.
 const base=self.registration.scope;
 const prefix='limbus-shell:'+base+':',shell=prefix+revision, audio='limbus-bgm:'+base;
 const resolve=path=>new URL(path,base).href;
 const known=new Map(assets.map(name=>[new URL(name,base).pathname,resolve(name)]));
 const songs=new Set(music.map(resolve));
+// Old cache-first shells cannot discover a new homepage until activation.
+// Supply only the self-contained menu control, retaining their original assets.
+async function bridgeLegacyMenu(store){
+  if(!self.registration.active)return;
+  const url=resolve('index.html'),page=await store.match(url);
+  if(!page)return;
+  const html=await page.text();
+  const block=html.match(/<!-- menu-update:start -->[\s\S]*?<!-- menu-update:end -->/);
+  if(!block)return;
+  for(const name of await caches.keys()){
+    if(!name.startsWith(prefix)||name===shell||!(/^[0-9a-f]{16}$/).test(name.slice(prefix.length)))continue;
+    const legacy=await caches.open(name),response=await legacy.match(url);
+    if(!response||!response.ok)continue;
+    const old=await response.text(),anchor='<div id="choices">';
+    if(old.includes('id="menuUpdate"')||!old.includes('<main id="modes">')||
+       !old.includes('src="offline.js?v=12"')||!old.includes(anchor))continue;
+    const headers=new Headers(response.headers);
+    for(const h of ['content-length','content-encoding','etag','last-modified'])headers.delete(h);
+    await legacy.put(url,new Response(old.replace(anchor,()=>block[0]+'\n  '+anchor),{headers}));
+  }
+}
+
 self.addEventListener('install',event=>event.waitUntil((async()=>{
   const store=await caches.open(shell);
   await store.addAll(assets.map(name=>new Request(resolve(name),{cache:'reload'})));
+  await bridgeLegacyMenu(store).catch(()=>{});
 })()));
 self.addEventListener('message',e=>{if(e.data==='activate')e.waitUntil(self.skipWaiting())});
 self.addEventListener('activate',event=>event.waitUntil((async()=>{
