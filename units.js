@@ -23,6 +23,7 @@ const Units=(()=>{
   async function read(job,[hash,size]){
     const url=new URL(job.folder+hash+'.bin',location.href),store=await cache;
     let error;
+    if(job.cancelled)throw Error('已停止');
     const bytes=new Uint8Array(size);
     let offset=0;
     for(let attempt=0;attempt<3;attempt++){
@@ -33,6 +34,7 @@ const Units=(()=>{
       try{
         reset();
         const hit=!attempt&&store&&await store.match(url).catch(()=>null);
+        if(job.cancelled)throw Error('已停止');
         // Reuse complete ranges after a broken connection.
         offset=offset>=size?0:Math.floor(offset/65536)*65536;
         if(!hit&&!attempt&&job.folder!=='units/'&&window.fetchUnitBlock){
@@ -70,12 +72,34 @@ const Units=(()=>{
         if(Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,'0')).join('')!==hash)throw Error('校验失败');
         if(direct)window.Signals?.route(direct,true);
         job.done+=size;
-        if(store&&!hit)await store.put(url,new Response(bytes)).catch(()=>{});
+        if(job.cancelled)throw Error('已停止');
+        if(store&&!hit){
+          const write=store.put(url,new Response(bytes));
+          if(job.background)await write;else await write.catch(()=>{});
+        }
         return bytes;
-      }catch(e){error=e;stop.abort();if(job.cancelled)throw e;if(direct)window.Signals?.route(direct,false)}
+      }catch(e){error=e;stop.abort();if(job.cancelled||e.name==='QuotaExceededError')throw e;if(direct)window.Signals?.route(direct,false)}
       finally{clearTimeout(clock);job.controllers?.delete(stop)}
     }
     throw Error('资源下载失败 '+hash.slice(0,7)+' '+error.message);
+  }
+  // Use the same URLs, integrity validation and cache as normal scene loads.
+  async function cachePlan(groups){
+    const store=await cache;
+    if(!store)throw Error('缓存不可用');
+    const present=new Set((await store.keys()).map(req=>req.url));
+    return [[liteUnits,'lite/'],[fullUnits,'units/']].map(([index,folder])=>{
+      const unique=new Map(groups.flatMap(id=>index[id]));
+      const parts=[...unique].filter(([h])=>!present.has(new URL(folder+h+'.bin',location.href).href));
+      return {folder,parts,left:parts.reduce((sum,p)=>sum+p[1],0)};
+    });
+  }
+  async function cachePart(folder,part,signal){
+    const job={folder,background:true,done:0,controllers:new Set()};
+    const stop=()=>{job.cancelled=true;for(const ctrl of job.controllers)ctrl.abort()};
+    signal.throwIfAborted();
+    signal.addEventListener('abort',stop,{once:true});
+    try{await read(job,part)}finally{signal.removeEventListener('abort',stop)}
   }
   function schedule(id){
     if(jobs.has(id))return jobs.get(id);
@@ -224,6 +248,6 @@ const Units=(()=>{
     try{await Promise.race([Promise.all(sounds),new Promise(r=>timer=setTimeout(r,3000))])}
     finally{clearTimeout(timer)}
   }
-  return {cancel(){clearTimeout(timer);if(enabled)select([])},preview,prepare,unpack,enabled,toggle,loadAudio,get low(){return level===2},get level(){return level}};
+  return {cachePlan,cachePart,cancel(){clearTimeout(timer);if(enabled)select([])},preview,prepare,unpack,enabled,toggle,loadAudio,get low(){return level===2},get level(){return level}};
 })();
 

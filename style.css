@@ -220,3 +220,13 @@ body{padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-i
 }
 @media(prefers-reduced-motion:reduce){.fighter,.fighter img,#versus strong{animation:none}}
 #visitSettings{margin-top:10px}#visitSettings p{font-size:12px}
+
+.qualityHint{position:fixed;pointer-events:none;transform:translate(-50%,-50%);color:#d6b58a;font:13px/1.7 "Microsoft YaHei",sans-serif;text-align:center;text-wrap:balance;overflow-wrap:anywhere}
+.qualityHint span{display:block}
+.qualityHint span+span{color:#bcab97;font-size:12px}
+.qualityHint.vertical{writing-mode:vertical-rl;font-size:12px;line-height:1.45}
+.qualityHint.vertical span+span{font-size:11px}
+.qualityCache{display:flex;flex-wrap:wrap;align-items:center;gap:7px;margin:10px 0}
+.qualityCache button{padding:6px 12px;font-size:13px;color:var(--gold)}
+.qualityCache small{color:var(--muted)}
+.qualityCache progress{height:5px;accent-color:var(--gold)}

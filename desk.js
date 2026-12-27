@@ -252,7 +252,115 @@ world.events.subscribe('match_end', _web_end)
       else{lock=current;current.onrelease=()=>{if(lock===current)lock=null}}
     }catch{}finally{waking=false}
   }
+  // Cache only compressed files. The running world and its textures stay untouched.
+  const warm=(()=>{
+    const seenKey='limbus-battle-more-opened';
+    let seen=false,current=null,timer;
+    try{seen=localStorage.getItem(seenKey)==='1'}catch{}
+    const hint=put($('battle'),'div','', 'qualityHint');
+    hint.hidden=true;
+    put(hint,'span','老老实实用极速模式很枯燥吧');
+    put(hint,'span','点开"..."利用现在的时间加载更高的画质吧( •̀ .̫ •́ )✧');
+    function position(){
+      if(hint.hidden)return;
+      const stage=$('stage').getBoundingClientRect(),controls=document.querySelector('#battle .controls').getBoundingClientRect();
+      const head=Math.max(0,document.querySelector('header').getBoundingClientRect().bottom);
+      const W=document.documentElement.clientWidth,H=innerHeight;
+      const bottom=Math.max(stage.bottom,controls.bottom);
+      const regions=[
+        [0,bottom,W,H-bottom],[0,head,W,stage.top-head],
+        [0,stage.top,stage.left,stage.height],
+        [Math.max(stage.right,controls.right),stage.top,W-Math.max(stage.right,controls.right),stage.height]
+      ];
+      hint.style.visibility='hidden';
+      for(const [x,y,w,h] of regions){
+        if(w<40||h<40)continue;
+        const vertical=w<90;
+        hint.classList.toggle('vertical',vertical);
+        hint.style.width=vertical?'auto':Math.min(w-14,460)+'px';
+        hint.style.height=vertical?Math.min(h-10,420)+'px':'auto';
+        if(hint.offsetHeight>h-6||hint.offsetWidth>w-6||hint.scrollHeight>hint.offsetHeight+2||hint.scrollWidth>hint.offsetWidth+2)continue;
+        hint.style.left=(x+w/2)+'px';hint.style.top=(y+h/2)+'px';
+        hint.style.visibility='visible';break;
+      }
+    }
+    addEventListener('resize',position);
+    addEventListener('scroll',position,{passive:true});
+    function hide(){clearTimeout(timer);hint.hidden=true}
+    function opened(){
+      hide();seen=true;
+      try{localStorage.setItem(seenKey,'1')}catch{}
+    }
+    addEventListener('storage',e=>{if(e.key===seenKey&&e.newValue==='1'){seen=true;hide()}});
+    function stop(s){
+      if(!s?.job)return;
+      s.job.abort();s.job=null;s.status='已停止';render(s);
+    }
+    function end(){
+      hide();stop(current);current=null;
+    }
+    async function begin(ids){
+      end();
+      if(Units.level!==0||$('extra').hidden||!Units.enabled||!window.caches)return;
+      const s=current={job:null,plan:null,status:'',box:null};
+      try{
+        const plan=await Units.cachePlan(Engine.needed(ids));
+        if(current!==s)return;
+        s.plan=plan;
+        if(!seen&&plan[0].parts.length&&view==='battle'&&!document.hidden){
+          hint.hidden=false;position();timer=setTimeout(hide,5000);
+        }
+      }catch{s.status='缓存不可用'}
+      render(s);
+    }
+    function render(s){
+      if(current!==s||!s.box?.isConnected)return;
+      for(const [i,b] of s.buttons.entries()){
+        const group=s.plan?.[i],n=group?.left;
+        b.disabled=!n||!!s.job;
+        b.textContent=['后台加载低画质','后台加载原画质'][i]+(!group?'':n?' · '+(n/1e6).toFixed(2)+' MB':' · 已缓存');
+      }
+      s.cancel.hidden=s.meter.hidden=!s.job;
+      s.label.textContent=s.status;
+      if(s.job)s.meter.value=s.progress;
+    }
+    async function run(s,i){
+      if(current!==s||s.job||!s.plan?.[i].left)return;
+      const group=s.plan[i],goal=group.left,job=s.job=new AbortController();
+      const update=()=>{
+        s.progress=(goal-group.left)/goal;
+        s.status=['低画质','原画质'][i]+' · '+Math.floor(s.progress*100)+'%';
+        render(s);
+      };
+      update();
+      try{
+        while(group.parts.length){
+          job.signal.throwIfAborted();
+          const part=group.parts[0];
+          await Units.cachePart(group.folder,part,job.signal);
+          if(job!==s.job)return;
+          group.parts.shift();group.left-=part[1];update();
+          if(group.parts.length)await new Promise(r=>setTimeout(r,80));
+        }
+        s.status='已缓存';
+      }catch(e){
+        if(job===s.job)s.status=e.name==='QuotaExceededError'?'缓存空间不足':'加载失败，点击重试';
+      }finally{if(job===s.job){s.job=null;render(s)}}
+    }
+    function menu(){
+      const s=current;
+      if(!s)return;
+      s.box=put(body,'div','','qualityCache');
+      s.buttons=[0,1].map(i=>button(s.box,'',()=>run(s,i)));
+      s.meter=put(s.box,'progress');s.meter.max=1;
+      s.label=put(s.box,'small');s.label.setAttribute('role','status');
+      s.cancel=button(s.box,'停止',()=>stop(s));
+      render(s);
+    }
+    return {begin,end,opened,menu};
+  })();
   $('extra').onclick=()=>{
+    warm.opened();
     autoPause=!paused;if(autoPause)setPause(true);
     open('BATTLE CONTROLS','战斗操作');
     button(body,Desk.manual?'恢复自动施放':'改为手动施放',()=>{dialog.close();setPause(false);command('KeyM')});
@@ -262,6 +370,7 @@ world.events.subscribe('match_end', _web_end)
       const label=()=>btn.textContent='战斗时请求保持亮屏 · '+(stay?'开':'关');label();
     }
     button(body,AudioBus.muted?'恢复声音':'静音',()=>{$('sound').click();dialog.close()});
+    warm.menu();
     put(body,'p','手动模式下，① 和 ② 对应场上前两名角色。全屏、旋转及亮屏效果取决于设备支持。');
   };
   dialog.addEventListener('close',()=>{if(autoPause&&view==='battle'&&paused&&!document.hidden)setPause(false);autoPause=false});
@@ -271,5 +380,5 @@ world.events.subscribe('match_end', _web_end)
     lowFrames=fps<25?lowFrames+1:0;
     if(lowFrames>=4){warned=true;message('帧率偏低，可在选人页切换极速画质',4500)}
   }
-  return {begin,entry,pause,finish,versus,manual:false,performanceHint,open,body,note,put,button};
+  return {warm,begin,entry,pause,finish,versus,manual:false,performanceHint,open,body,note,put,button};
 })();
