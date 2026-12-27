@@ -9,10 +9,26 @@ const Units=(()=>{
     if(enabled&&['0','1','2'].includes(saved))level=Number(saved);
   }catch{}
   unitIndex=levels[level];
+  let override=null;
+  try{
+    const value=localStorage.getItem('limbus-fx-v1');
+    if(enabled&&(value==='1'||value==='0'))override=value==='1';
+  }catch{}
+  const defaultFx=q=>override??(q===1);
+  let hd=defaultFx(level);
+  function toggleFx(){
+    override=!hd;
+    try{localStorage.setItem('limbus-fx-v1',override?'1':'0')}catch{}
+    use(level,override);
+  }
+  function extras(id){
+    if(level===1)return [];
+    return [...(staticFx[id]||[]),...(hd?hdFx[id]||[]:[])];
+  }
   const cache=enabled&&window.caches?caches.open('limbus-units-v1').catch(()=>null):null;
   const jobs=new Map(),waiting=[];
   let running=0,timer;
-  const total=id=>unitIndex[id].reduce((a,p)=>a+p[1],0);
+  const total=id=>unitIndex[id].concat(extras(id)).reduce((a,p)=>a+p[1],0);
   function pump(){
     while(running<4&&waiting.length){
       const task=waiting.shift();
@@ -20,29 +36,30 @@ const Units=(()=>{
       task.run().then(task.resolve,task.reject).finally(()=>{running--;pump()});
     }
   }
-  async function read(job,[hash,size]){
-    const url=new URL(job.folder+hash+'.bin',location.href),store=await cache;
+  async function read(job,[hash,size],folder=job.folder){
+    const url=new URL(folder+hash+'.bin',location.href),store=await cache;
     let error;
     if(job.cancelled)throw Error('已停止');
     const bytes=new Uint8Array(size);
     let offset=0;
-    for(let attempt=0;attempt<3;attempt++){
+    const optional=folder==='fx/'&&!job.background;
+    for(let attempt=0;attempt<(optional?1:3);attempt++){
       const stop=new AbortController();
       job.controllers?.add(stop);
       let clock,direct=null;
-      const reset=()=>{clearTimeout(clock);clock=setTimeout(()=>stop.abort(),15000)};
+      const reset=()=>{clearTimeout(clock);clock=setTimeout(()=>stop.abort(),optional?4500:15000)};
       try{
         reset();
         const hit=!attempt&&store&&await store.match(url).catch(()=>null);
         if(job.cancelled)throw Error('已停止');
         // Reuse complete ranges after a broken connection.
         offset=offset>=size?0:Math.floor(offset/65536)*65536;
-        if(!hit&&!attempt&&window.fetchUnitBlock){
+        if(!hit&&!attempt&&folder!=='fx/'&&window.fetchUnitBlock){
           clearTimeout(clock);
-          bytes.set(await window.fetchUnitBlock(job.folder,hash,size,stop.signal));
+          bytes.set(await window.fetchUnitBlock(folder,hash,size,stop.signal));
           offset=size;
         }
-        if(attempt===1&&job.folder==='fast/'){
+        if(attempt===1&&folder==='fast/'){
             direct='小块';
             while(offset<size){
               const part=await fetch('rescue/'+hash+'-'+(offset/65536)+'.dat',{signal:stop.signal});
@@ -88,8 +105,8 @@ const Units=(()=>{
     const store=await cache;
     if(!store)throw Error('缓存不可用');
     const present=new Set((await store.keys()).map(req=>req.url));
-    return [[liteUnits,'lite/'],[fullUnits,'units/']].map(([index,folder])=>{
-      const unique=new Map(groups.flatMap(id=>index[id]));
+    return [[liteUnits,'lite/'],[fullUnits,'units/'],[hdFx,'fx/']].map(([index,folder])=>{
+      const unique=new Map(groups.flatMap(id=>index[id]||[]));
       const parts=[...unique].filter(([h])=>!present.has(new URL(folder+h+'.bin',location.href).href));
       return {folder,parts,left:parts.reduce((sum,p)=>sum+p[1],0)};
     });
@@ -105,9 +122,15 @@ const Units=(()=>{
     if(jobs.has(id))return jobs.get(id);
     const job={id,controllers:new Set(),done:0,folder:level===0?'fast/':level===2?'lite/':'units/'};
     jobs.set(id,job);
-    job.promise=Promise.all(unitIndex[id].map(part=>new Promise((resolve,reject)=>{
-      waiting.push({job,resolve,reject,run:()=>read(job,part)});
-    }))).catch(error=>{
+    const enqueue=(part,folder)=>new Promise((resolve,reject)=>{
+      waiting.push({job,resolve,reject,run:()=>read(job,part,folder)});
+    });
+    const base=Promise.all(unitIndex[id].map(part=>enqueue(part,job.folder)));
+    // A failed optional overlay must never prevent the base scene from loading.
+    const overlay=parts=>Promise.all(parts.map(part=>enqueue(part,'fx/'))).catch(()=>[]);
+    const icons=overlay(level===1?[]:staticFx[id]||[]);
+    const detail=overlay(level!==1&&hd?hdFx[id]||[]:[]);
+    job.promise=Promise.all([base,icons,detail]).then(([a,b,c])=>a.concat(b,c)).catch(error=>{
       if(jobs.get(id)===job)jobs.delete(id);
       return {error};
     });
@@ -172,15 +195,18 @@ const Units=(()=>{
     }
     chunks.length=0;
     const view=new DataView(buffer);
-    const decoder=new TextDecoder(),entries=[];
+    const decoder=new TextDecoder(),records=new Map();
     for(let offset=0;offset<buffer.byteLength;){
       const n=view.getUint16(offset,true),length=view.getUint32(offset+2,true);
       offset+=6;
       const name=decoder.decode(new Uint8Array(buffer,offset,n));
       offset+=n;
-      entries.push([name,(/\.(wav|ogg)$/i.test(name)?new Uint8Array(buffer.slice(offset,offset+length)):new Uint8Array(buffer,offset,length))]);
+      // Keep the simulation's alpha masks separate from optional display textures.
+      const mask=records.has(name)&&/gregor_priest_fx_|sinclair_wax_fx|donquixote_index_标记/.test(name);
+      records.set(mask?name+'.display.png':name,/\.(wav|ogg)$/i.test(name)?new Uint8Array(buffer.slice(offset,offset+length)):new Uint8Array(buffer,offset,length));
       offset+=length;
     }
+    const entries=[...records];
     if(quality!==1){
       // Restore the exact original canvas bounds before pygame reads its anchors.
       let cursor=0;
@@ -206,8 +232,9 @@ const Units=(()=>{
     return entries;
   }
   let preferred=level;
-  function use(next){
-    if(level===next)return;
+  function use(next,detail=defaultFx(next)){
+    if(level===next&&hd===detail)return;
+    hd=detail;
     clearTimeout(timer);
     select([]);
     for(const paths of Engine.packs.values())for(const name of paths){
@@ -254,6 +281,6 @@ const Units=(()=>{
     try{await Promise.race([Promise.all(sounds),new Promise(r=>timer=setTimeout(r,3000))])}
     finally{clearTimeout(timer)}
   }
-  return {use,get preferred(){return preferred},get foreground(){return running>0||waiting.length>0},cachePlan,cachePart,cancel(){clearTimeout(timer);if(enabled)select([])},preview,prepare,unpack,enabled,toggle,loadAudio,get low(){return level===2},get level(){return level}};
+  return {use,extras,defaultFx,toggleFx,get hd(){return hd},get preferred(){return preferred},get foreground(){return running>0||waiting.length>0},cachePlan,cachePart,cancel(){clearTimeout(timer);if(enabled)select([])},preview,prepare,unpack,enabled,toggle,loadAudio,get low(){return level===2},get level(){return level}};
 })();
 

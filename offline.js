@@ -15,6 +15,7 @@
   function files(ids){
     const groups=Engine.needed(ids),folder=['fast','units','lite'][Units.level];
     const parts=groups.flatMap(id=>unitIndex[id].map(row=>block(folder,row)));
+    for(const id of groups)for(const row of Units.extras(id))parts.push(block('fx',row));
     if(Units.level===0)for(const id of groups)if(effectUnits[id])parts.push(block('effects',effectUnits[id]));
     return [...new Map(parts.map(p=>[p.path,p])).values()];
   }
@@ -59,6 +60,7 @@
     const done=DATA.order.filter(id=>!missing(files([id])).length).length;
     const present=[...engine,...all,...music].filter(x=>seen.has(resolve(x.path)));
     const other=[0,1,2].filter(i=>i!==Units.level).flatMap(i=>Object.values([fastUnits,fullUnits,liteUnits][i]).flat().map(x=>block(['fast','units','lite'][i],x)));
+    other.push(...[staticFx,hdFx].flatMap(idx=>Object.values(idx).flat().map(row=>block('fx',row))));
     if(Units.level!==0)other.push(...Object.values(effectUnits).map(x=>block('effects',x)));
     const bytes=total([...new Map([...present,...other.filter(x=>seen.has(resolve(x.path)))].map(r=>[r.path,r])).values()]);
     const ready=!!navigator.serviceWorker.controller;

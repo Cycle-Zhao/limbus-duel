@@ -22,7 +22,7 @@ function recordPlay(event,more={}){
           const {mode,ids,split}=JSON.parse(atob(matchCode.slice(4)));
           const seed=Engine.py.runPython("str(world.config['seed'])");
           const setup=matchSetup(special);
-          matchCode='LD1.'+btoa(JSON.stringify({mode,ids,split,seed,setup,version:21}));
+          matchCode='LD1.'+btoa(JSON.stringify({mode,ids,split,seed,setup,version:22}));
         }catch(err){console.warn(err)}
       }
     }
@@ -37,7 +37,7 @@ function recordPlay(event,more={}){
       const mode=special?(r?'sandbox':'cup'):more.mode;
       const split=r?special.split:undefined;
       const {ids,seed,setup}=more;
-      matchCode='LD1.'+btoa(JSON.stringify({mode,ids,split,seed,setup,version:21}));
+      matchCode='LD1.'+btoa(JSON.stringify({mode,ids,split,seed,setup,version:22}));
     }catch(err){console.warn('无法取得对局配置',err)}
   }
   if(special){Signals.trace(event,{ms,stage:loadStage,...more,split:special.split,mode:special.rules?'sandbox':'cup'});return}
@@ -63,6 +63,7 @@ function show(name){
   if(name==='loading')Desk.warm.yield();
   if(name==='draft'||name==='modes')Units.use(Units.preferred);
   if($('quality'))$('quality').hidden=!window.isSecureContext||typeof Units==='undefined'||!Units.enabled||!['modes','draft'].includes(view);
+  renderFx();
   if(name==='modes'&&typeof Units!=='undefined')Units.preview([]);
   for(const id of ['modes','draft','loading','battle'])$(id).hidden=name!==id;
   document.body.classList.toggle('playing',name==='battle');
@@ -80,10 +81,21 @@ function reportBoot(label,done,total){
     else $('progress').removeAttribute('value');
   }
 }
+function renderFx(){
+  const btn=$('fxQuality');
+  btn.hidden=$('quality').hidden;
+  btn.textContent=Units.hd?'高清特效':'流畅特效';
+  btn.setAttribute('aria-pressed',String(Units.hd));
+}
+$('fxQuality').onclick=()=>{
+  if(!['modes','draft'].includes(view))return;
+  Desk.warm.manualFx();Units.toggleFx();renderFx();
+  if(view==='draft')Units.preview(Engine.needed(slots));
+};
 if(typeof Units!=='undefined'&&Units.enabled&&$('quality')){
   const btn=$('quality');
   function renderQuality(){
-    btn.hidden=false;
+    btn.hidden=false;renderFx();
     btn.textContent=['极速','原画质','低画质'][Units.level];
     btn.setAttribute('aria-pressed',String(Units.level!==1));
     btn.title=['极速 · 同步加载音效，点击切换原画质','点击切换低画质','点击切换极速'][Units.level];
@@ -255,7 +267,9 @@ async function start(opt=null,restart=null){
   try{
     const level=restart?.level??(opt?.preview?Units.preferred:await Desk.warm.choose(ids));
     if(signal.aborted)return;
-    Units.use(level);
+    const detail=restart?.detail??await Desk.warm.chooseFx(ids,level);
+    if(signal.aborted)return;
+    Units.use(level,detail);
     if(!restart)recordPlay('load',{mode:opt?'duel':chain?'chain':mode.id,q:level,ids:ids.map(id=>DATA.order.indexOf(id))});
     Desk.versus(opt);
     const lineup=opt?.preview?null:waitForLineup(signal);
@@ -371,9 +385,10 @@ async function rematch(){
   const session=loadController;
   try{
     const level=await Desk.warm.choose(special?.ids||slots,Units.level);
+    const detail=await Desk.warm.chooseFx(special?.ids||slots,level);
     if(view!=='battle'||session!==loadController||document.querySelector('dialog[open]'))return;
-    if(level===Units.level)return command('KeyR',true);
-    const restart={level};
+    if(level===Units.level&&detail===Units.hd)return command('KeyR',true);
+    const restart={level,detail};
     if(special?.rules)restart.seed=Engine.py.runPython("str(world.config['seed'])");
     if(!special&&chain){
       restart.round=Engine.py.runPython('world.gauntlet_index');
@@ -390,7 +405,7 @@ function command(code,ready=false){
   if(code==='Escape')return leave();
   if(special?.replay&&!['Space','KeyH'].includes(code))return;
   if((special?.preview||special?.cup)&&code!=='Space')return;
-  if(code==='KeyR'&&!ready&&Desk.warm.canUpgrade(Units.level))return rematch();
+  if(code==='KeyR'&&!ready&&(Desk.warm.canUpgrade(Units.level)||Desk.warm.canFx()))return rematch();
   if(code==='KeyH')return $('guide').click();
   if(code==='Space')return setPause(!paused);
   if(paused&&code!=='KeyR')return;

@@ -235,3 +235,15 @@ body{padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-i
 #extra::after{content:"";position:absolute;bottom:0;left:0;height:2px;background:var(--gold);width:var(--warm,0%);pointer-events:none}
 .qualityCache label{display:flex;align-items:center;gap:5px;width:100%;font-size:13px;color:var(--muted)}
 .qualityCache input[type=checkbox]{width:16px;height:16px;accent-color:var(--gold)}
+
+#fxQuality{font-size:13px;font-weight:600;padding:0 9px;white-space:nowrap}
+#fxQuality[aria-pressed=true]{color:#ffda92;border-color:#c78a42;background:#432a17}
+@media(max-width:520px){
+ #fxQuality{font-size:12px;padding:0 5px}
+ body:not(.playing) .brand{font-size:16px;letter-spacing:0;gap:4px}
+ body:not(.playing) .brand span{font-size:14px;margin-left:3px;letter-spacing:0}
+ body:not(.playing) nav{gap:3px}
+}
+@media(max-width:402px){body:not(.playing) .brand span{display:none}}
+@media(max-width:362px){body:not(.playing) .brand strong{display:none}}
+@media(max-width:350px){body:not(.playing) nav{gap:2px}}

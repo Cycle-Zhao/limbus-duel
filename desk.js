@@ -290,7 +290,14 @@ world.events.subscribe('match_end', _web_end)
       try{localStorage.setItem(seenKey,'1')}catch{}
     }
     addEventListener('storage',e=>{if(e.key===seenKey&&e.newValue==='1'){seen=true;hide()}});
-    const labels=['低画质','原画质'],autoKey='limbus-quality-auto',targetKey='limbus-quality-target';
+    const labels=['低画质','原画质','高清特效'],autoKey='limbus-quality-auto',targetKey='limbus-quality-target';
+    const fxKey='limbus-fx-ready';
+    let applyFx=false;
+    try{applyFx=localStorage.getItem(fxKey)==='1'}catch{}
+    function rememberFx(value){
+      applyFx=value;
+      try{localStorage.setItem(fxKey,value?'1':'0')}catch{}
+    }
     let auto=true,target=0,task=null,barTimer,panel,status='',pending=Promise.resolve();
     try{
       auto=localStorage.getItem(autoKey)!=='0';
@@ -337,6 +344,7 @@ world.events.subscribe('match_end', _web_end)
       end();if(!task)status='';
       if(Units.level===1||$('extra').hidden||!Units.enabled||!window.caches)return;
       const s=current={groups:groupsFor(ids),levels:Units.level===0?[0,1]:[1]};
+      if(s.groups.some(id=>hdFx[id]))s.levels.push(2);
       await refresh(s);
       if(s===current&&Units.level===0&&!seen&&s.plan?.[0].left&&view==='battle'&&!document.hidden)
         notify('老老实实用极速模式很枯燥吧','点开"..."利用现在的时间加载更高的画质吧( •̀ .̫ •́ )✧');
@@ -401,8 +409,11 @@ world.events.subscribe('match_end', _web_end)
       if(task!==job)return;
       if(plan[i].left)throw Error('缓存不完整');
       task=null;status=labels[i]+' · 已缓存';
-      if(auto&&job.apply)remember(i===1||target===1?1:2);
-      if(view==='battle'&&same(job,current)&&current.levels.includes(i))
+      if(auto&&job.apply){
+        if(i===2)rememberFx(true);
+        else remember(i===1||target===1?1:2);
+      }
+      if(i!==2&&view==='battle'&&same(job,current)&&current.levels.includes(i))
         notify(labels[i]+'预加载完成(oﾟvﾟ)ノ',auto&&job.apply?'下一场自动切换':'');
       if(current)await refresh(current);
     }
@@ -443,12 +454,22 @@ world.events.subscribe('match_end', _web_end)
         auto=check.checked;
         try{localStorage.setItem(autoKey,auto?'1':'0')}catch{}
         if(auto&&task)task.apply=true;
+        if(auto&&s.plan&&!s.plan[2].left&&s.levels.includes(2))rememberFx(true);
         if(auto&&s.plan&&!s.plan[1].left)remember(1);
         else if(auto&&s.plan&&!s.plan[0].left&&Units.level===0)remember(2);
       };
       controls(box,buttons);refresh(s);
     }
-    function manual(){remember(0);if(task)task.apply=false}
+    function manual(){remember(0);if(task&&task.i!==2)task.apply=false}
+    function manualFx(){rememberFx(false);if(task?.i===2)task.apply=false}
+    const canFx=()=>auto&&applyFx&&!Units.hd&&Units.level!==1;
+    async function chooseFx(ids,level){
+      const base=Units.defaultFx(level);
+      if(base||!auto||!applyFx||level===1)return base;
+      const groups=Engine.needed(ids);
+      if(!groups.some(id=>hdFx[id]))return false;
+      try{return !(await Units.cachePlan(groups))[2].left}catch{return false}
+    }
     const canUpgrade=base=>auto&&(target===1&&base!==1||target===2&&base===0);
     async function choose(ids,base=Units.preferred){
       if(!canUpgrade(base))return base;
@@ -459,9 +480,9 @@ world.events.subscribe('match_end', _web_end)
       }catch{}
       return base;
     }
-    return {begin,end,opened,menu,monitor,stop,manual,choose,canUpgrade,
+    return {begin,end,opened,menu,monitor,stop,manual,choose,canUpgrade,manualFx,canFx,chooseFx,
       yield(){task?.part?.abort()},
-      clear(){manual();return stop()}};
+      clear(){manual();manualFx();return stop()}};
   })();
   $('extra').onclick=()=>{
     warm.opened();

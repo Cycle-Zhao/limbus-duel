@@ -122,6 +122,7 @@ window.webHost={
     const mem=Engine.py._module.HEAPU32;
     // Fold the rotation, side-view squeeze, zoom and camera rotation into
     // one inverse transform. Only visit the visible ellipse's bounding box.
+    const fine=Units.hd;
     const co=Math.cos(angle),si=Math.sin(angle),u=Math.cos(spin),v=Math.sin(spin);
     const ax=(u*co/aspect-v*si)*w/size,ay=(-u*si/aspect-v*co)*w/size;
     const bx=(v*co/aspect+u*si)*h/size,by=(-v*si/aspect+u*co)*h/size;
@@ -129,14 +130,27 @@ window.webHost={
     const dy=Math.ceil((Math.abs(si)*aspect+Math.abs(co))*size*.5);
     const x0=Math.max(-cx,-dx),x1=Math.min(960-cx,dx),y1=Math.min(720-cy,dy);
     for(let y=Math.max(-cy,-dy);y<y1;y++){
-      let px=w*.5+(x0+.5)*ax+(y+.5)*ay,py=h*.5+(x0+.5)*bx+(y+.5)*by;
+      const bias=fine ? .29 : .5;
+      let px=w*.5+(x0+bias)*ax+(y+bias)*ay,py=h*.5+(x0+bias)*bx+(y+bias)*by;
       let k=(dst>>>2)+(y+cy)*960+x0+cx;
       for(let x=x0;x<x1;x++,k++,px+=ax,py+=bx){
         if(px<0||px>=w||py<0||py>=h)continue;
-        const c=mem[(src>>>2)+(py|0)*w+(px|0)],a=c>>>24;
+        // Sample the projected footprint twice in HD, retaining the clipped fast path.
+        const c=mem[(src>>>2)+(py|0)*w+(px|0)];
+        let a=c>>>24,rr=c&255,gg=c>>>8&255,bb=c>>>16&255;
+        if(fine){
+          const sx=px+(ax+ay)*.42,sy=py+(bx+by)*.42;
+          const q=sx>=0&&sx<w&&sy>=0&&sy<h?mem[(src>>>2)+(sy|0)*w+(sx|0)]:0;
+          if(q!==c){
+            const qa=q>>>24,sum=a+qa;
+            if(!sum)continue;
+            rr=(rr*a+(q&255)*qa)/sum;gg=(gg*a+(q>>>8&255)*qa)/sum;bb=(bb*a+(q>>>16&255)*qa)/sum;
+            a=(sum+1)>>1;
+          }
+        }
         if(!a)continue;
         const d=mem[k],r=d&255,g=d>>>8&255,b=d>>>16&255;
-        const R=Math.min(255,(c&255)+flash),G=Math.min(255,(c>>>8&255)+flash),B=Math.min(255,(c>>>16&255)+flash);
+        const R=Math.min(255,rr+flash),G=Math.min(255,gg+flash),B=Math.min(255,bb+flash);
         mem[k]=(((r<<8)+(R-r)*a+R)>>>8)|(((g<<8)+(G-g)*a+G)&65280)|((((b<<8)+(B-b)*a+B)&65280)<<8);
       }
     }
@@ -286,6 +300,63 @@ def _draw_ghosts(self,surface,camera):
     if self.ghosts:
         _ghost_draw(self,_ghost_target if surface is screen else surface,camera)
 _Actor.draw_ghosts=_draw_ghosts
+# Only renderers see display copies. Mask builders retain the original texture.
+from game import gregor, wax, prescript, index_yisang, faust_shi, wcorp, outis, rouge
+from game import entities as _entities
+from types import FunctionType
+
+def _visual(fn, **bindings):
+    f=FunctionType(fn.__code__,dict(fn.__globals__,**bindings),fn.__name__,fn.__defaults__,fn.__closure__)
+    f.__kwdefaults__=fn.__kwdefaults__
+    return f
+
+def _overlay(path, original):
+    key=os.path.relpath(str(path))+'.display.png'
+    return browser_sprite(key).convert_alpha() if webHost.spriteWidth(key) else original
+
+@lru_cache(8)
+def _draw_gregor(key):
+    img,info=gregor._fx_image(key)
+    path=info.get("file") or f"assets/wiki/gregor_priest_fx_{key}.png"
+    return _overlay(path,img),info
+
+@lru_cache(6)
+def _draw_wax(i):
+    img,pos=wax.source(i)
+    return _overlay(wax.BASE/f"sinclair_wax_fx{i}.png",img),pos
+
+@lru_cache(5)
+def _draw_mark(key):
+    return _overlay(prescript.BASE/f"{prescript.ID}_{key}.png",prescript.artwork(key))
+
+_scaled_wax=lru_cache(6)(_visual(wax.scaled.__wrapped__,source=_draw_wax))
+wax.draw=_visual(wax.draw,source=_draw_wax,scaled=_scaled_wax)
+gregor._draw_fx=_visual(gregor._draw_fx,_fx_image=_draw_gregor)
+prescript.Prescript.draw=_visual(prescript.Prescript.draw,artwork=_draw_mark)
+
+# A higher resolution source for the browser's clipped pass only.
+# Keep the original frame generator and all world dimensions unchanged.
+_standard_face=mbo._spin_face
+_detail_face=_visual(_standard_face,_SPIN_BASE_HEIGHT={k:v*1.5 for k,v in mbo._SPIN_BASE_HEIGHT.items()})
+def _set_detail(enabled):
+    mbo._spin_face=_detail_face if enabled else _standard_face
+    rodion._sword_sprite_image=_fine_sword if enabled else sword_sprite
+
+def _fine_sword(path,angle,zoom):
+    return rotate_sword(path,round(angle,1),max(.02,rodion.SWORD_SPRITE_DRAW_SCALE*zoom))
+
+def _reset_visuals():
+    for f in (_scaled_wax,_draw_wax,_draw_gregor,_draw_mark,wax.source,wax.aura_mask,
+              wax.scaled,prescript.artwork,prescript.marker_shape,index_yisang.icon,
+              index_yisang.status_icon,rouge.artwork,sword_box):
+        f.cache_clear()
+    for cache in (gregor._FX_IMAGES,gregor._FX_MASKS,gregor._BLOOD_HAND_CACHE,
+                  faust_shi._FX_IMAGES,faust_shi._FX_SCALED,outis._CLOCK_CACHE,
+                  wcorp._RIFT_SCALED,rodion._SWORD_SPRITE_BASES,rodion._SWORD_SPRITE_CACHE,
+                  _entities._FORTUNE_IMAGE_CACHE,_entities._FORTUNE_SCALED_CACHE):
+        cache.clear()
+    gregor._BLOOD_HAND_IMAGE=faust_shi._ARROW_IMAGE=outis._CLOCK_IMAGE=wcorp._RIFT_IMAGE=None
+
 `);
     for(const name of ['setup','movement','command','frame','teardown','shuffle','expansion'])this.api[name]=this.py.globals.get(name);
     this.stats.boot=Math.round(performance.now()-t);
@@ -389,6 +460,7 @@ _Actor.draw_ghosts=_draw_ghosts
       if(typeof seed!=='string'||!/^(0|[1-9][0-9]{0,19})$/.test(seed)||BigInt(seed)>18446744073709551615n)throw Error('无效种子');
       payload='{"seed":'+seed+','+payload.slice(1);
     }
+    this.py.runPython(Units.hd?'_set_detail(True)':'_set_detail(False)');
     this.address=this.api.setup(payload);
     this.context=byId('fight').getContext('2d',{alpha:false});
     this.stats.prepare=Math.round(performance.now()-t);
@@ -407,6 +479,7 @@ _Actor.draw_ghosts=_draw_ghosts
     return winner;
   },
   finish(){
+    this.py.runPython('_reset_visuals()');
     this.api.teardown();AudioBus.halt();
   }
 };

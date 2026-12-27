@@ -2,7 +2,7 @@
 <html lang="zh-CN"><head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark"><title>LIMBUS 对决</title>
-<link rel="stylesheet" href="style.css?v=21"><link rel="stylesheet" href="expansion.css?v=18"><link rel="icon" href="favicon.png">
+<link rel="stylesheet" href="style.css?v=22"><link rel="stylesheet" href="expansion.css?v=18"><link rel="icon" href="favicon.png">
 <meta name="theme-color" content="#181413">
 <link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="favicon.png">
 </head>
@@ -23,6 +23,7 @@
     <strong>LIMBUS<span>对决</span></strong></div>
   <nav>
     <button id="quality" hidden aria-pressed="false" title="低分辨率模式 · 缩小战斗图片，节省流量">原画质</button>
+    <button id="fxQuality" hidden>流畅特效</button>
     <button id="bgm" aria-pressed="false" title="背景音乐"><svg><use href="#music"/></svg><span>BGM 关</span></button>
     <button id="sound" title="静音" aria-label="静音"><svg><use href="#volume"/></svg></button>
     <button id="guide" title="操作说明" aria-label="操作说明">?</button>
@@ -151,8 +152,8 @@
 <dl><dt>方向键 / Enter</dt><dd>移动选择 / 确认</dd><dt>空格 / R / Esc</dt><dd>暂停或继续 / 重战 / 返回</dd><dt>M / F</dt><dd>自动或手动 / 全屏</dd><dt>1 2 3 4 5</dt><dd>场上第 1 位的技能</dd><dt>8 9 0 7 6</dt><dd>场上第 2 位的技能</dd><dt>G / Tab</dt><dd>切换场地 / 调试信息</dd></dl>
 <form method="dialog"><button class="primary">关闭</button></form></dialog>
 <canvas id="canvas" hidden></canvas>
-<script src="data.js?v=15"></script><script src="network.js?v=19"></script><script src="unit-index.js?v=7"></script><script src="units.js?v=21"></script><script src="platform.js?v=21"></script><script src="music/tracks.js?v=9"></script><script src="events.js?v=21"></script><script src="game.js?v=21"></script>
-<script src="desk.js?v=21"></script><script src="media-index.js?v=12"></script><script src="expansion.js?v=18"></script><script src="offline.js?v=21"></script>
+<script src="data.js?v=15"></script><script src="network.js?v=19"></script><script src="unit-index.js?v=7"></script><script src="fx-index.js?v=22"></script><script src="units.js?v=22"></script><script src="platform.js?v=22"></script><script src="music/tracks.js?v=9"></script><script src="events.js?v=22"></script><script src="game.js?v=22"></script>
+<script src="desk.js?v=22"></script><script src="media-index.js?v=12"></script><script src="expansion.js?v=18"></script><script src="offline.js?v=22"></script>
 <!-- Cloudflare Web Analytics -->
 <script type='module' src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "19aeba3500494f06bbfd602f2a57270b"}'></script>
 <!-- End Cloudflare Web Analytics -->
