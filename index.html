@@ -2,7 +2,7 @@
 <html lang="zh-CN"><head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark"><title>LIMBUS 对决</title>
-<link rel="stylesheet" href="style.css?v=14"><link rel="icon" href="favicon.png">
+<link rel="stylesheet" href="style.css?v=16"><link rel="stylesheet" href="expansion.css?v=15"><link rel="icon" href="favicon.png">
 <meta name="theme-color" content="#181413">
 <link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="favicon.png">
 </head>
@@ -31,8 +31,8 @@
 </header>
 <main id="modes">
   <div class="heading"><div><small>MODE SELECT</small><h1>选择对战模式</h1></div><div class="rail"></div><b id="counter">01 / 05</b></div>
-  <aside id="visitAsk" hidden><span>为了测试和完善游戏，可以用浏览器随机编号关联回访，记录 7 天内的游玩明细吗？详情与关闭方式见「？」。感谢喵（｡ӧ◡ӧ｡）~</span><button id="visitNo">不允许</button><button id="visitYes">允许</button></aside>
   <div id="choices"></div>
+  <div class="expLinks"><button id="codexBtn"><b>人格档案</b><span>ARCHIVE</span></button><button id="cupBtn"><b>自动锦标赛</b><span>TOURNAMENT</span></button><button id="labBtn"><b>自定义沙盒</b><span>SANDBOX</span></button></div>
   <div class="actions"><button id="profileBtn"><svg><use href="#crown"/></svg>战绩档案</button>
   <button id="cacheBtn">离线资源</button><div class="hint"><kbd>←</kbd> <kbd>→</kbd> 切换模式　 <kbd>Enter</kbd> 确认</div>
   <button class="primary" id="enter">选择人格 <i>❯❯</i></button></div>
@@ -63,26 +63,28 @@
  <div id="stage"><canvas id="fight" width="960" height="720"></canvas>
  <div id="pauseOverlay" hidden><small>PAUSED</small><h2>已暂停</h2><button class="primary" id="resume">继续战斗</button></div></div>
  <div class="controls"><button id="exit">‹ 选人</button><button id="pause">暂停</button><button id="reset">重战</button>
- <button id="extra" aria-label="更多战斗操作">•••</button><button id="auto" hidden>自动战斗</button><button id="skills" hidden>技能</button><span id="fps"></span></div>
+ <button id="rateBtn" hidden>1×</button><button id="extra" aria-label="更多战斗操作">•••</button><button id="auto" hidden>自动战斗</button><button id="skills" hidden>技能</button><span id="fps"></span></div>
  <div id="skillBar" hidden></div>
 </section>
 <dialog id="desk" aria-labelledby="deskTitle">
 <div class="deskTop"><div><small id="deskLabel"></small><h2 id="deskTitle"></h2></div><button aria-label="关闭" id="deskClose">×</button></div>
 <div id="deskBody"></div><p role="status" id="deskNote"></p></dialog>
 <div id="toast" role="status" hidden></div>
-<dialog id="help"><small>CONTROLS</small><h2>操作说明</h2>
+<dialog id="exp"><div class="deskTop"><div><small id="expTag"></small><h2 id="expTitle"></h2></div><button id="expClose" aria-label="关闭">×</button></div><div id="expBody"></div><p role="status" id="expNote"></p></dialog>
+<dialog id="help"><form method="dialog" style="float:right;margin:0"><button autofocus aria-label="关闭操作说明" style="width:42px;min-height:42px;margin:0">×</button></form><small>CONTROLS</small><h2>操作说明</h2>
 <p>联网首次默认低画质。点击顶部画质按钮可切换极速、原画质和低画质，浏览器会记住你的选择。极速模式图片较模糊，音效可能稍晚响起。</p><p>选择对战模式，点选人格依次入队。点击槽位可替换，再点当前槽位可移除。双方可选相同人格。</p>
 <p>随机补满会保留已选人格，优先抽取未出场的正式人格。带「测试」标记的两名 LCB 人格仅供手选。</p>
-<p>默认自动战斗。按 M 切到手动后，使用数字键或「技能」面板，按当前场上前两名角色的技能顺序施放。部分技能受阶段、距离或冷却限制。</p>
+<p>默认自动战斗。按 M 切到手动后，使用数字键或「技能」面板，按当前场上前两名角色的技能顺序施放。沙盒中改为双方首位，可用 WASD 和方向键分别移动。部分技能受阶段、距离或冷却限制。</p>
 <p>手机长按查看人格，点按一次加入，快速双击同一人格只加入一次。拖动阵容头像可交换位置。战斗时点「•••」切换手动、全屏或保持亮屏。</p>
 <p>战绩和收藏仅保存在此浏览器。联网版可向 Cloudflare 汇总模式、人格出场和胜负、时长、画质、音乐、加载阶段、线路及网络出口地区，不上传存档。下方总开关控制游戏事件，网页访问统计独立运行。</p>
-<label><input type="checkbox" id="shareStats"> 允许游戏统计</label>
-<div id="visitSettings" hidden><label><input type="checkbox" id="visitOpt"> 另行允许记录游玩明细</label><p>同意后使用保存在本浏览器的随机编号关联回访，按次记录时间、网络出口地区、模式、选人、画质、音乐、加载、对局与页面切换。明细保留 7 天。关闭后停止上报并移除本地编号，已有记录到期清理。</p></div>
+<div id="visitSettings" hidden>
+<label><input type="checkbox" id="shareStats"> 游戏统计和游玩明细（默认开启）</label>
+<p>为了测试和完善游戏，联网版从打开游戏起使用本浏览器的随机编号关联回访，记录时间、网络出口地区、模式、选人、画质、音乐、加载、对局与页面切换。明细保留 7 天。取消勾选即可停止后续游戏上报并移除本地编号，已有记录按期清理。感谢喵（｡ӧ◡ӧ｡）~</p></div>
 <dl><dt>方向键 / Enter</dt><dd>移动选择 / 确认</dd><dt>空格 / R / Esc</dt><dd>暂停或继续 / 重战 / 返回</dd><dt>M / F</dt><dd>自动或手动 / 全屏</dd><dt>1 2 3 4 5</dt><dd>场上第 1 位的技能</dd><dt>8 9 0 7 6</dt><dd>场上第 2 位的技能</dd><dt>G / Tab</dt><dd>切换场地 / 调试信息</dd></dl>
 <form method="dialog"><button class="primary">关闭</button></form></dialog>
 <canvas id="canvas" hidden></canvas>
-<script src="data.js"></script><script src="network.js?v=12"></script><script src="unit-index.js?v=7"></script><script src="units.js?v=12"></script><script src="platform.js?v=13"></script><script src="music/tracks.js?v=9"></script><script src="events.js?v=14"></script><script src="game.js?v=14"></script>
-<script src="desk.js?v=14"></script><script src="media-index.js?v=12"></script><script src="offline.js?v=12"></script>
+<script src="data.js?v=15"></script><script src="network.js?v=16"></script><script src="unit-index.js?v=7"></script><script src="units.js?v=12"></script><script src="platform.js?v=15"></script><script src="music/tracks.js?v=9"></script><script src="events.js?v=16"></script><script src="game.js?v=16"></script>
+<script src="desk.js?v=15"></script><script src="media-index.js?v=12"></script><script src="expansion.js?v=15"></script><script src="offline.js?v=12"></script>
 <!-- Cloudflare Web Analytics -->
 <script type='module' src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "19aeba3500494f06bbfd602f2a57270b"}'></script>
 <!-- End Cloudflare Web Analytics -->

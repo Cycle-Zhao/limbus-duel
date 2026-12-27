@@ -1,21 +1,25 @@
 'use strict';
-// Aggregates and opt-in visitor events use separate endpoints.
+// Aggregates and visitor events use separate endpoints.
 window.Signals=(()=>{
   const toggle=byId('shareStats'),pref='limbus-game-events';
-  toggle.checked=true;
-  try{toggle.checked=localStorage.getItem(pref)!=='off'}catch{}
+  toggle.checked=false;
   const routes=['原站','Gcore','Fastly','GH-Proxy','小块','分段'];
   let counts={},timer;
-  const opt=byId('visitOpt'),ask=byId('visitAsk'),key='limbus-visit-opt-v1',vid='limbus-visitor-v1';
+  const key='limbus-visit-opt-v1',vid='limbus-visitor-v1';
   let visitor='',sid='',seq=0,departed=false;
   const online=()=>location.origin==='https://cycle-zhao.github.io'&&location.pathname.startsWith('/limbus-duel/');
   const random=()=>crypto.randomUUID().replaceAll('-','');
+  // A missing preference means default-on. Do not manufacture a consent record.
+  const enabled=()=>localStorage.getItem(key)!=='no'&&localStorage.getItem(pref)!=='off';
+  function active(){
+    try{return online()&&toggle.checked&&visitor&&sid&&enabled()&&localStorage.getItem(vid)===visitor&&!!eventHost}
+    catch{return false}
+  }
   function trace(event,data={}){
     try{
-      if(!online()||!toggle.checked||!opt.checked||!visitor||!sid||!eventHost||event==='routes')return;
-      if(localStorage.getItem(key)!=='yes'||localStorage.getItem(vid)!==visitor||localStorage.getItem(pref)==='off')return;
-      const {mode,q,ids,stage,ms,duration,track,side}=data;
-      const body=JSON.stringify({visitor,sid,seq:seq++,event,t:event==='open'?Math.round(performance.timeOrigin):Date.now(),mode,q,ids,stage,ms,duration,track,side});
+      if(!active()||event==='routes')return;
+      const {mode,q,ids,split,stage,ms,duration,track,side}=data;
+      const body=JSON.stringify({visitor,sid,seq:seq++,event,t:event==='open'?Math.round(performance.timeOrigin):Date.now(),mode,q,ids,split,stage,ms,duration,track,side});
       fetch(eventHost+'/trace',{method:'POST',credentials:'omit',referrerPolicy:'no-referrer',redirect:'error',keepalive:true,body}).catch(()=>{});
     }catch{}
   }
@@ -24,49 +28,43 @@ window.Signals=(()=>{
       visitor=localStorage.getItem(vid)||'';
       if(!/^[a-f0-9]{32}$/.test(visitor)){visitor=random();localStorage.setItem(vid,visitor)}
       sid=random();seq=0;departed=false;trace(reason);
-    }catch{visitor=sid='';opt.checked=false}
+    }catch{stop();toggle.disabled=true}
   }
-  function chooseVisit(yes){
-    ask.hidden=true;opt.checked=yes&&toggle.checked;
+  function stop(){
+    clearTimeout(timer);timer=null;counts={};visitor=sid='';toggle.checked=false;
+  }
+  function refresh(reason){
     try{
-      localStorage.setItem(key,opt.checked?'yes':'no');
-      if(opt.checked)startVisit('allow');
-      else{visitor=sid='';localStorage.removeItem(vid)}
-    }catch{opt.checked=false}
+      if(!enabled()){stop();return}
+      if(active())return;
+      stop();toggle.checked=true;startVisit(reason);
+    }catch{stop();toggle.disabled=true}
   }
   function init(){
-    try{
-      if(!online())return;
-      byId('visitSettings').hidden=false;
-      opt.disabled=!toggle.checked;
-      opt.onchange=()=>chooseVisit(opt.checked);
-      byId('visitYes').onclick=()=>chooseVisit(true);
-      byId('visitNo').onclick=()=>chooseVisit(false);
-      opt.checked=toggle.checked&&localStorage.getItem(key)==='yes';
-      ask.hidden=!toggle.checked||localStorage.getItem(key)!==null;
-      if(opt.checked)startVisit('open');
-      document.addEventListener('visibilitychange',()=>{if(!departed)trace(document.hidden?'hide':'show')});
-      addEventListener('pagehide',()=>{departed=true;trace('leave')});
-      addEventListener('pageshow',e=>{if(e.persisted&&opt.checked&&localStorage.getItem(key)==='yes')startVisit('return')});
-      addEventListener('storage',e=>{
-        if(e.key===key||e.key===vid||e.key===pref||e.key===null){
-          if(localStorage.getItem(key)!=='yes'||localStorage.getItem(vid)!==visitor||localStorage.getItem(pref)==='off'){
-            visitor=sid='';opt.checked=false;
-          }
-          ask.hidden=true;
-        }
-      });
-    }catch{}
+    if(!online()){toggle.disabled=true;return}
+    byId('visitSettings').hidden=false;
+    refresh('open');
+    toggle.onchange=()=>{
+      const yes=toggle.checked;
+      stop();
+      try{
+        localStorage.setItem(pref,yes?'on':'off');
+        localStorage.setItem(key,yes?'yes':'no');
+        if(yes)refresh('allow');
+        else localStorage.removeItem(vid);
+      }catch{toggle.disabled=true}
+    };
+    document.addEventListener('visibilitychange',()=>{if(!departed)trace(document.hidden?'hide':'show')});
+    addEventListener('pagehide',()=>{departed=true;trace('leave')});
+    addEventListener('pageshow',e=>{if(e.persisted){stop();refresh('return')}});
+    addEventListener('storage',e=>{
+      if(e.key===null){stop();return}
+      if(e.key===key||e.key===vid||e.key===pref)refresh('return');
+    });
   }
-  toggle.onchange=()=>{
-    counts={};
-    opt.disabled=!toggle.checked;
-    if(!toggle.checked)chooseVisit(false);
-    try{localStorage.setItem(pref,toggle.checked?'on':'off')}catch{}
-  };
   function send(event,data={}){
     try{
-      if(!toggle.checked||!eventHost||location.origin!=='https://cycle-zhao.github.io'||!location.pathname.startsWith('/limbus-duel/'))return;
+      if(!active())return;
       trace(event,data);
       const body=JSON.stringify({event,...data});
       fetch(eventHost+'/v2',{method:'POST',credentials:'omit',referrerPolicy:'no-referrer',
@@ -82,7 +80,7 @@ window.Signals=(()=>{
   document.addEventListener('visibilitychange',()=>{if(document.hidden)flush()});
   return {init,trace,send,route(name,ok){
     const i=routes.indexOf(name);
-    if(!toggle.checked||i<0)return;
+    if(!active()||i<0)return;
     const key=i+(ok?'y':'n');
     counts[key]=(counts[key]||0)+1;
     if(!timer)timer=setTimeout(flush,4500);

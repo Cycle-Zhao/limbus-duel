@@ -71,6 +71,7 @@ const Desk=(()=>{
     if(volatile)note.textContent='无法持续保存，请导出备份。若原存档损坏，可导入有效备份恢复。';
     const p=profile;
     if(tab===0){
+      button(body,'已保存战报',()=>{dialog.close();Expansion.library()});
       const grid=put(body,'div','','metrics');
       for(const [label,value] of [['累计开战',p.games],['完整结算',p.finished],['对战时长',clock(p.ms)],['A 方最长连胜',p.best],['最高单次伤害',p.peak]]){
         const cell=put(grid,'div');put(cell,'span',label);put(cell,'strong',value);
@@ -175,11 +176,12 @@ world.events.subscribe('match_end', _web_end)
     row.side=side;p.history.unshift(row);p.history.length=Math.min(30,p.history.length);save();
     return {side,duration:Math.min(row.ms,86400000),players:side==='X'?[]:participants};
   }
-  function versus(){
-    $('versusMode').textContent=(chain?'连续单挑':titles[selected])+'　/　'+['极速','原画质','低画质'][Units.level];
-    [slots.slice(0,split()),slots.slice(split())].forEach((ids,i)=>{
+  function versus(opt){
+    const ids=opt?.ids||slots,n=opt?.split||split();
+    $('versusMode').textContent=(opt?.title||(chain?'连续单挑':titles[selected]))+'　/　'+['极速','原画质','低画质'][Units.level];
+    [ids.slice(0,n),ids.slice(n)].forEach((ids,i)=>{
       const team=$(i?'rightTeam':'leftTeam');team.replaceChildren();
-      team.dataset.count=ids.length;
+      team.dataset.count=ids.length;team.classList.toggle('crowded',ids.length>6);
       ids.forEach((id,j)=>{
         const panel=put(team,'div','','fighter');panel.style.setProperty('--delay',j*48+'ms');
         portrait(panel,id);put(panel,'span',nameOf(id));
@@ -201,6 +203,7 @@ world.events.subscribe('match_end', _web_end)
       const r=DATA.roster[id],box=put(body,'div','','inspect');portrait(box,id);
       const detail=put(box,'div');put(detail,'b',r.identity);
       put(detail,'p','基础生命 '+r.max_hp+'　速度 '+r.speed);put(detail,'p','技能配置 '+r.skills.length+' 项');
+      button(body,'技能百科',()=>{dialog.close();Expansion.catalog(id)});
       button(body,'加入当前槽位',()=>{dialog.close();choose(order.indexOf(id))});
     },520);
   });

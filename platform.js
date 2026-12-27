@@ -63,13 +63,22 @@ const swords=new Map(),rotator=new OffscreenCanvas(1,1).getContext('2d',{willRea
 window.webHost={
   // Same integer alpha formula as pygame-ce. Most of a ghost's surface is
   // transparent. Skip those pixels before reading the stage from WASM memory.
-  blend(dst,src,pitch,x,y,w,h,opacity){
+  flash(dst,R,G,B,a){
+    if(!a)return;
+    const m=Engine.py._module.HEAPU32,k=256-a,rb=(R|(B<<16))*(a+1),g=G*(a+1);
+    for(let i=dst>>>2,end=i+960*720;i<end;i++){
+      const d=m[i];
+      m[i]=(((((d&0xff00ff)*k+rb)>>>8)&0xff00ff)|((((d>>>8)&255)*k+g)&0xff00));
+    }
+  },
+  blend(dst,src,pitch,x,y,w,h,opacity,bgra){
     const mem=Engine.py._module.HEAPU32;
     let from=src>>>2,to=(dst>>>2)+960*y+x;
     for(let row=0;row<h;row++,from+=pitch,to+=960){
       for(let i=0;i<w;i++){
-        const c=mem[from+i],sa=c>>>24;
+        let c=mem[from+i];const sa=c>>>24;
         if(!sa)continue;
+        if(bgra)c=(c&0xff00ff00)|((c&255)<<16)|((c>>>16)&255);
         const a=sa*opacity/255|0;
         if(a===255){mem[to+i]=c;continue}
         const d=mem[to+i], r=d&255, g=(d>>>8)&255, b=(d>>>16)&255;
@@ -93,6 +102,29 @@ window.webHost={
     c.setTransform(co,-si,si,co,-dx,-dy);
     c.drawImage(swords.get(key),-w/2,-h/2);
     return new Uint8Array(c.getImageData(0,0,sw,sh).data.buffer);
+  },
+  disk(dst,src,w,h,cx,cy,size,aspect,angle,spin,flash){
+    const mem=Engine.py._module.HEAPU32;
+    // Fold the rotation, side-view squeeze, zoom and camera rotation into
+    // one inverse transform. Only visit the visible ellipse's bounding box.
+    const co=Math.cos(angle),si=Math.sin(angle),u=Math.cos(spin),v=Math.sin(spin);
+    const ax=(u*co/aspect-v*si)*w/size,ay=(-u*si/aspect-v*co)*w/size;
+    const bx=(v*co/aspect+u*si)*h/size,by=(-v*si/aspect+u*co)*h/size;
+    const dx=Math.ceil((Math.abs(co)*aspect+Math.abs(si))*size*.5);
+    const dy=Math.ceil((Math.abs(si)*aspect+Math.abs(co))*size*.5);
+    const x0=Math.max(-cx,-dx),x1=Math.min(960-cx,dx),y1=Math.min(720-cy,dy);
+    for(let y=Math.max(-cy,-dy);y<y1;y++){
+      let px=w*.5+(x0+.5)*ax+(y+.5)*ay,py=h*.5+(x0+.5)*bx+(y+.5)*by;
+      let k=(dst>>>2)+(y+cy)*960+x0+cx;
+      for(let x=x0;x<x1;x++,k++,px+=ax,py+=bx){
+        if(px<0||px>=w||py<0||py>=h)continue;
+        const c=mem[(src>>>2)+(py|0)*w+(px|0)],a=c>>>24;
+        if(!a)continue;
+        const d=mem[k],r=d&255,g=d>>>8&255,b=d>>>16&255;
+        const R=Math.min(255,(c&255)+flash),G=Math.min(255,(c>>>8&255)+flash),B=Math.min(255,(c>>>16&255)+flash);
+        mem[k]=(((r<<8)+(R-r)*a+R)>>>8)|(((g<<8)+(G-g)*a+G)&65280)|((((b<<8)+(B-b)*a+B)&65280)<<8);
+      }
+    }
   },
   release(){swords.clear()},
   sprite(name){
@@ -181,7 +213,7 @@ def browser_sprite(path, *args):
     return image_load(path,*args)
 pg.image.load = browser_sprite
 `);
-    for(const name of ['setup','command','frame','teardown','shuffle'])this.api[name]=this.py.globals.get(name);
+    for(const name of ['setup','movement','command','frame','teardown','shuffle','expansion'])this.api[name]=this.py.globals.get(name);
     this.stats.boot=Math.round(performance.now()-t);
   },
   bitmaps:new Map(),
@@ -262,8 +294,8 @@ pg.image.load = browser_sprite
     this.context=byId('fight').getContext('2d',{alpha:false});
     this.stats.prepare=Math.round(performance.now()-t);
   },
-  tick(count,fps){
-    const winner=this.api.frame(count,fps);
+  tick(count,fps,elapsed=0){
+    const winner=this.api.frame(count,fps,elapsed);
     const buffer=this.py._module.HEAPU8.buffer;
     if(!this.screen||this.screen.data.buffer!==buffer||this.screen.data.byteOffset!==this.address){
       this.screen=new ImageData(new Uint8ClampedArray(buffer,this.address,960*720*4),960,720);

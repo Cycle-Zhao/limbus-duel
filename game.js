@@ -5,8 +5,11 @@ let loadTime=null;
 let loadStage='engine';
 function recordPlay(event,more={}){
   const ms=loadTime===null?0:Math.max(0,Math.min(3600000,Math.round(performance.now()-loadTime)));
+  if(special?.preview)return;
+  if(special){Signals.trace(event,{ms,stage:loadStage,...more,split:special.split,mode:special.rules?'sandbox':'cup'});return}
   Signals.send(event,{ms,stage:loadStage,...more});
 }
+let special=null,rate=1,elapsedStamp=0,playedMs=0;
 const face=id=>'faces/'+id+'.png';
 const icon=s=>'<svg class="symbol"><use href="#'+s+'"/></svg>';
 const portraits=['yisang_index_father','mbo_outis','heathcliff_rouge','donquixote_index','meursault'];
@@ -173,7 +176,7 @@ function failed(err){
   loadTime=null;
   console.error(err||'runtime unavailable');
   if(Engine.api.teardown)Engine.finish();
-  show('draft');message('加载失败，请检查网络后重试。'+(err?String(err).split('\n')[0]:''),8000);
+  returnFromMatch();message('加载失败，请检查网络后重试。'+(err?String(err).split('\n')[0]:''),8000);
 }
 let loadController,slowTimer;
 function clearSlow(){
@@ -186,7 +189,7 @@ $('cancelLoad').onclick=()=>{
   loadController.abort();
   clearSlow();
   if(typeof Units!=='undefined')Units.cancel();
-  show('draft');
+  returnFromMatch();
 };
 async function waitForLineup(signal){
   // Wait only for the entrance, not the decorative slow portrait zoom.
@@ -197,16 +200,24 @@ async function waitForLineup(signal){
   await new Promise(resolve=>requestAnimationFrame(resolve));
   if(!signal.aborted)await new Promise(resolve=>setTimeout(resolve,1000));
 }
-async function start(){
-  if(view!=='draft'||slots.includes(null))return;
+function returnFromMatch(){
+  const old=special;special=null;rate=1;
+  if(old){show(old.from);old.back()}else show('draft');
+}
+async function start(opt=null){
+  if(!opt&&(view!=='draft'||slots.includes(null)))return;
+  special=opt;
+  const ids=opt?.ids||slots;
+  rate=opt?.rate||1;
+  $('cancelLoad').textContent=opt?'‹　返回':'‹　返回选人';
   const {signal}=loadController=new AbortController();
   clearSlow();
   slowTimer=setTimeout(()=>{if(!signal.aborted&&view==='loading')$('slow').hidden=false},5000);
-  loadStage='engine';loadTime=performance.now();recordPlay('load',{mode:chain?'chain':mode.id,q:Units.level,ids:slots.map(id=>DATA.order.indexOf(id))});
-  Desk.versus();
+  loadStage='engine';loadTime=performance.now();recordPlay('load',{mode:opt?'duel':chain?'chain':mode.id,q:Units.level,ids:ids.map(id=>DATA.order.indexOf(id))});
+  Desk.versus(opt);
   show('loading');$('loadName').textContent=engineStatus||'正在启动战斗引擎';$('progress').removeAttribute('value');
   try{
-    const lineup=waitForLineup(signal);
+    const lineup=opt?.preview?null:waitForLineup(signal);
     const ready=await ensure();
     if(signal.aborted)return;
     if(!ready){
@@ -215,7 +226,7 @@ async function start(){
     }
     $('random').innerHTML=icon('die')+'随机补满';
     loadStage='assets';
-    await Engine.prepare({mode:mode.id,ids:[...slots],size,chain},(key,i,count)=>{
+    await Engine.prepare(opt?{mode:'duel',size:1,...opt}:{mode:mode.id,ids:[...slots],size,chain},(key,i,count)=>{
       if(signal.aborted)return;
       loadStage=key==='audio'?'audio':key==='bytes'?'assets':key==='start'?'start':'decode';
       if(key==='audio'){$('loadName').textContent='准备战斗音效';$('progress').removeAttribute('value');return}
@@ -229,35 +240,61 @@ async function start(){
     },signal,lineup);
     if(signal.aborted)return;
     $('auto').textContent='自动战斗';$('skillBar').hidden=true;
-    show('battle');setPause(false);$('fps').textContent='';fps=60;
-    if(AudioBus.player&&!AudioBus.player.paused)AudioBus.player.restart().catch(console.warn);
+    Desk.manual=false;show('battle');setPause(false);$('fps').textContent='';fps=60;
+    $('rateBtn').hidden=!opt||!!opt.preview;$('rateBtn').textContent=rate+'×';
+    $('reset').hidden=$('extra').hidden=!!opt?.preview||!!opt?.cup;
+    $('exit').textContent=opt?'‹ 返回':'‹ 选人';
+    if(!opt?.preview&&AudioBus.player&&!AudioBus.player.paused)AudioBus.player.restart().catch(console.warn);
     if(document.hidden)setPause(true);
     Engine.tick(0,60);
-    Desk.begin();
-    recordPlay('battle',Desk.entry());loadTime=null;
+    if(!opt)Desk.begin();
+    else{Desk.manual=opt.rules?.auto===false;$('skillBar').hidden=!Desk.manual}
+    recordPlay('battle',opt?{q:Units.level,ids:ids.map(id=>DATA.order.indexOf(id))}:Desk.entry());loadTime=null;
+    playedMs=0;elapsedStamp=performance.now();
     last=stamp=performance.now();frames=0;
     request=requestAnimationFrame(loop);
   }catch(e){if(!signal.aborted)failed(e)}
   finally{if(!signal.aborted)clearSlow()}
 }
-$('start').onclick=start;
+$('start').onclick=()=>start();
+$('rateBtn').onclick=()=>{rate=rate===4?.5:rate*2;$('rateBtn').textContent=rate+'×'};
+const held=new Set();
+function move(){
+  const axis=(a,b)=>Number(held.has(a))-Number(held.has(b));
+  Engine.api.movement(axis('KeyD','KeyA'),axis('KeyS','KeyW'),axis('ArrowRight','ArrowLeft'),axis('ArrowDown','ArrowUp'));
+}
+function releaseKeys(){if(held.size){held.clear();move()}}
+window.addEventListener('keyup',e=>{if(held.delete(e.code))move()});
+window.addEventListener('blur',releaseKeys);
 function leave(winner){
   if(view!=='battle')return;
-  const summary=Desk.finish(!!winner);
+  cancelAnimationFrame(request);
+  releaseKeys();
+  const opt=special;
+  let rounds=[],advance;
+  if(winner&&!opt?.preview){
+    rounds=Expansion.call('reports');
+    if(opt?.cup)advance=opt.advance();
+  }
+  const summary=opt?{duration:Math.min(86400000,Math.round(playedMs)),side:rounds[0]?.winner||'X'}:Desk.finish(!!winner);
   recordPlay(winner?'end':'exit',summary);
-  cancelAnimationFrame(request);Engine.finish();show('draft');
-  if(winner)message(winner==='平局'?'平局':winner+' 获胜',2600);
+  Engine.finish();
+  if(!winner||opt?.preview){returnFromMatch();return}
+  special=null;rate=1;show(opt?.from||'draft');
+  if(opt?.cup){opt.result(advance);return}
+  Expansion.report(rounds,opt);
 }
 function loop(t){
   if(view!=='battle')return;
   try{
     if(!paused){
-      accumulator+=Math.max(0,Math.min(.05,(t-last)/1000));last=t;
+      accumulator+=Math.max(0,Math.min(.05,(t-last)/1000))*rate;last=t;
       // Absorb rAF timestamp rounding around 16.667 ms without changing dt.
       const steps=Math.floor(accumulator*60+0.08);
       if(steps){
         accumulator-=steps/60;
-        const winner=Engine.tick(steps,fps);
+        const elapsed=Math.max(0,t-elapsedStamp);elapsedStamp=t;playedMs+=elapsed;
+        const winner=Engine.tick(steps,fps,elapsed/1000);
         frames++;
         if(winner)return leave(winner);
       }
@@ -267,20 +304,22 @@ function loop(t){
   }catch(e){failed(e)}
 }
 function setPause(on){
-  Desk.pause(on);paused=on;last=stamp=performance.now();accumulator=frames=0;
+  releaseKeys();Desk.pause(on);paused=on;elapsedStamp=last=stamp=performance.now();accumulator=frames=0;
   $('pauseOverlay').hidden=!on;$('pause').textContent=on?'继续':'暂停';
   if(on){$('skillBar').hidden=true;AudioBus.ctx?.suspend().catch(console.warn)}
-  else AudioBus.unlock();
+  else{AudioBus.unlock();if(Desk.manual&&!special?.preview&&!special?.cup)$('skillBar').hidden=false}
 }
 function command(code){
   if(view!=='battle')return;
   if(code==='Escape')return leave();
+  if((special?.preview||special?.cup)&&code!=='Space')return;
   if(code==='KeyH')return $('guide').click();
   if(code==='Space')return setPause(!paused);
   if(paused&&code!=='KeyR')return;
-  if(code==='KeyR'){Desk.finish(false);AudioBus.halt();setPause(false)}
+  if(code==='KeyR'&&special?.rules){AudioBus.halt();setPause(false)}
+  if(code==='KeyR'&&!special){Desk.finish(false);AudioBus.halt();setPause(false)}
   const auto=Engine.api.command(code);
-  if(code==='KeyR'){Desk.begin(true);recordPlay('rematch',Desk.entry())}
+  if(code==='KeyR'&&!special){Desk.begin(true);recordPlay('rematch',Desk.entry())}
   if(code==='KeyM'||code==='KeyR')Desk.manual=!auto;
   $('auto').textContent=auto?'自动战斗':'手动施放';
   if(code==='KeyM'||code==='KeyR')$('skillBar').hidden=auto;
@@ -307,7 +346,7 @@ $('full').onclick=async()=>{
 $('sound').onclick=()=>{
   AudioBus.setMute(!AudioBus.muted);$('sound').classList.toggle('muted',AudioBus.muted);
   if(view==='battle'&&typeof Units!=='undefined'){
-    if(!AudioBus.muted)Units.loadAudio(Engine.needed(slots));
+    if(!AudioBus.muted)Units.loadAudio(Engine.needed(special?.ids||slots));
   }
   $('sound').title=AudioBus.muted?'取消静音':'静音';$('sound').setAttribute('aria-label',$('sound').title);
 };
@@ -356,12 +395,15 @@ window.addEventListener('keydown',e=>{
   if(view==='loading'&&k==='Escape')return $('cancelLoad').click();
   if(k==='KeyF'){e.preventDefault();if(!e.repeat)$('full').click();return}
   if(view==='battle'){
+    if(special?.rules&&/^(Key[WASD]|Arrow(Left|Right|Up|Down))$/.test(k)){
+      e.preventDefault();if(!paused&&!e.repeat){held.add(k);move()}return;
+    }
     if(!/^(Digit[0-9]|Key[MRHG]|Tab|Space|Escape)$/.test(k))return;
     e.preventDefault();if(!e.repeat)command(k);
   }else if(view==='modes'){
     if(['ArrowRight','ArrowDown','KeyD','ArrowLeft','ArrowUp','KeyA'].includes(k)){
       e.preventDefault();highlight(selected+(['ArrowRight','ArrowDown','KeyD'].includes(k)?1:-1));$('choices').children[selected].focus();
-    }else if(k==='Enter'&&!e.repeat&&!e.target.closest('nav,#profileBtn,#cacheBtn')){e.preventDefault();enter()}
+    }else if(k==='Enter'&&!e.repeat&&!e.target.closest('nav,#profileBtn,#cacheBtn,.expLinks')){e.preventDefault();enter()}
   }else if(view==='draft'){
     if(k==='Escape')show('modes');
     if(k.startsWith('Arrow')){

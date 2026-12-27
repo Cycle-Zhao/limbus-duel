@@ -219,6 +219,4 @@ body{padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-i
  #draft .actions button{flex:1;font-size:12px;padding:0 3px}
 }
 @media(prefers-reduced-motion:reduce){.fighter,.fighter img,#versus strong{animation:none}}
-#visitAsk{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 14px;border:1px solid #816143;background:#191511;color:#eedbc1;font-size:13px;line-height:1.55}
-#visitAsk span{flex:1 1 330px}#visitAsk button{min-height:40px;flex:1 0 74px;max-width:118px}
 #visitSettings{margin-top:10px}#visitSettings p{font-size:12px}
