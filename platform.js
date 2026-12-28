@@ -301,7 +301,7 @@ def _draw_ghosts(self,surface,camera):
         _ghost_draw(self,_ghost_target if surface is screen else surface,camera)
 _Actor.draw_ghosts=_draw_ghosts
 # Only renderers see display copies. Mask builders retain the original texture.
-from game import gregor, wax, prescript, index_yisang, faust_shi, wcorp, outis, rouge
+from game import gregor, wax, prescript, index_yisang, faust_shi, wcorp, outis, rouge, thumb_rodion
 from game import entities as _entities
 from types import FunctionType
 
@@ -348,7 +348,7 @@ def _fine_sword(path,angle,zoom):
 def _reset_visuals():
     for f in (_scaled_wax,_draw_wax,_draw_gregor,_draw_mark,wax.source,wax.aura_mask,
               wax.scaled,prescript.artwork,prescript.marker_shape,index_yisang.icon,
-              index_yisang.status_icon,rouge.artwork,sword_box):
+              index_yisang.status_icon,rouge.artwork,sword_box,thumb_rodion.scaled_icon,thumb_rodion.icon):
         f.cache_clear()
     for cache in (gregor._FX_IMAGES,gregor._FX_MASKS,gregor._BLOOD_HAND_CACHE,
                   faust_shi._FX_IMAGES,faust_shi._FX_SCALED,outis._CLOCK_CACHE,

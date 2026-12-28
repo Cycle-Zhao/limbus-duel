@@ -22,7 +22,7 @@ function recordPlay(event,more={}){
           const {mode,ids,split}=JSON.parse(atob(matchCode.slice(4)));
           const seed=Engine.py.runPython("str(world.config['seed'])");
           const setup=matchSetup(special);
-          matchCode='LD1.'+btoa(JSON.stringify({mode,ids,split,seed,setup,version:22}));
+          matchCode='LD1.'+btoa(JSON.stringify({mode,ids,split,seed,setup,version:24}));
         }catch(err){console.warn(err)}
       }
     }
@@ -37,7 +37,7 @@ function recordPlay(event,more={}){
       const mode=special?(r?'sandbox':'cup'):more.mode;
       const split=r?special.split:undefined;
       const {ids,seed,setup}=more;
-      matchCode='LD1.'+btoa(JSON.stringify({mode,ids,split,seed,setup,version:22}));
+      matchCode='LD1.'+btoa(JSON.stringify({mode,ids,split,seed,setup,version:24}));
     }catch(err){console.warn('无法取得对局配置',err)}
   }
   if(special){Signals.trace(event,{ms,stage:loadStage,...more,split:special.split,mode:special.rules?'sandbox':'cup'});return}
