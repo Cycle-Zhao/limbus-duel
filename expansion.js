@@ -343,7 +343,7 @@ const Expansion=(()=>{
    check(d&&Array.isArray(d.ids)&&d.ids.length>=2&&d.ids.length<=20&&d.ids.every(n=>Number.isInteger(n)&&n>=0&&n<DATA.order.length));
    const {mode:m,seed,setup:a}=d,ids=d.ids.map(n=>DATA.order[n]);
    check(seed==null||typeof seed==='string'&&/^(0|[1-9][0-9]{0,19})$/.test(seed)&&BigInt(seed)<=18446744073709551615n);
-   const opt={replay:true,originalCode:code,replaySeed:seed,ids,from:'modes',back:()=>replay(code)};
+   const opt={replay:true,parallel:typeof d.parallel==="boolean"?d.parallel:Number(d.version)>=28,originalCode:code,replaySeed:seed,ids,from:'modes',back:()=>replay(code)};
    if(m==='sandbox'||m==='cup'){
      check(!seed||Array.isArray(a));
      if(a)check(Number.isInteger(a[0])&&a[0]>=1&&a[0]<=3600&&[.5,1,2,4].includes(a[1]));
@@ -394,7 +394,7 @@ const Expansion=(()=>{
        if(key!==epoch||input.value.trim()!==raw)return;
        note.textContent='';
        const opt=decodeReplay(raw);
-       put(preview,'h3',opt.title+' · '+(opt.replaySeed?'种子 '+opt.replaySeed:'旧记录，仅阵容 · 随机开局'));
+       put(preview,'h3',opt.title+' · 多人动画'+(opt.parallel?'开':'关')+' · '+(opt.replaySeed?'种子 '+opt.replaySeed:'旧记录，仅阵容 · 随机开局'));
        for(const [side,team] of [['A',opt.ids.slice(0,opt.split)],['B',opt.ids.slice(opt.split)]]){
          put(preview,'b',side+' 队');
          const line=box(preview,'expRoster');

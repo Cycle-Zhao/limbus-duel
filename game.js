@@ -21,8 +21,8 @@ function recordPlay(event,more={}){
         try{
           const {mode,ids,split}=JSON.parse(atob(matchCode.slice(4)));
           const seed=Engine.py.runPython("str(world.config['seed'])");
-          const setup=matchSetup(special);
-          matchCode='LD1.'+btoa(JSON.stringify({mode,ids,split,seed,setup,version:DATA.build}));
+          const setup=matchSetup(special),parallel=special.parallel;
+          matchCode='LD1.'+btoa(JSON.stringify({mode,ids,split,seed,setup,parallel,version:DATA.build}));
         }catch(err){console.warn(err)}
       }
     }
@@ -34,10 +34,11 @@ function recordPlay(event,more={}){
       more.seed=Engine.py.runPython("str(world.config['seed'])");
       const r=special?.rules;
       more.setup=matchSetup(special);
+      more.parallel=!!Engine.py.runPython("world.config.get('parallel_animations',True)");
       const mode=special?(r?'sandbox':'cup'):more.mode;
       const split=r?special.split:undefined;
-      const {ids,seed,setup}=more;
-      matchCode='LD1.'+btoa(JSON.stringify({mode,ids,split,seed,setup,version:DATA.build}));
+      const {ids,seed,setup,parallel}=more;
+      matchCode='LD1.'+btoa(JSON.stringify({mode,ids,split,seed,setup,parallel,version:DATA.build}));
     }catch(err){console.warn('无法取得对局配置',err)}
   }
   if(special){Signals.trace(event,{ms,stage:loadStage,...more,split:special.split,mode:special.rules?'sandbox':'cup'});return}
@@ -45,6 +46,12 @@ function recordPlay(event,more={}){
 }
 let special=null,rate=1,elapsedStamp=0,playedMs=0;
 const face=id=>'faces/'+id+'.png';
+const parallelButton=$('parallel');
+const parallelEnabled=()=>parallelButton.checked;
+try{parallelButton.checked=sessionStorage.getItem('limbus-parallel')!=='0'}catch{}
+parallelButton.onchange=()=>{
+  try{sessionStorage.setItem('limbus-parallel',parallelEnabled()?'1':'0')}catch{}
+};
 const icon=s=>'<svg class="symbol"><use href="#'+s+'"/></svg>';
 const portraits=['yisang_index_father','mbo_outis','heathcliff_rouge','donquixote_index','meursault'];
 const titles=['对决','团队战','Boss 战','团队车轮战','车轮 Boss 战'];
@@ -281,7 +288,7 @@ async function start(opt=null,restart=null){
     }
     $('random').innerHTML=icon('die')+'随机补满';
     loadStage='assets';
-    await Engine.prepare(opt?{mode:'duel',size:1,...opt,...(restart?{replaySeed:restart.seed}:{})}:{mode:mode.id,ids:[...slots],size,chain},(key,i,count)=>{
+    await Engine.prepare(opt?{mode:'duel',size:1,parallel:restart?.parallel??parallelEnabled(),...opt,...(restart?{replaySeed:restart.seed}:{})}:{mode:mode.id,ids:[...slots],size,chain,parallel:restart?.parallel??parallelEnabled()},(key,i,count)=>{
       if(signal.aborted)return;
       loadStage=key==='audio'?'audio':key==='bytes'?'assets':key==='start'?'start':'decode';
       if(key==='audio'){$('loadName').textContent='准备战斗音效';$('progress').removeAttribute('value');return}
@@ -388,7 +395,7 @@ async function rematch(){
     const detail=await Desk.warm.chooseFx(special?.ids||slots,level);
     if(view!=='battle'||session!==loadController||document.querySelector('dialog[open]'))return;
     if(level===Units.level&&detail===Units.hd)return command('KeyR',true);
-    const restart={level,detail};
+    const restart={level,detail,parallel:!!Engine.py.runPython("world.config.get('parallel_animations',True)")};
     if(special?.rules)restart.seed=Engine.py.runPython("str(world.config['seed'])");
     if(!special&&chain){
       restart.round=Engine.py.runPython('world.gauntlet_index');
