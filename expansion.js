@@ -6,7 +6,19 @@ const Expansion=(()=>{
  const number=n=>n==null?'—':(+n.toFixed(2)).toLocaleString('zh-CN');
  const seconds=n=>n==null?'—':number(n)+' 秒';
  function portrait(parent,id){const img=put(parent,'img');img.src=face(id);img.alt=label(id);return img}
- const call=(op,params={})=>JSON.parse(Engine.api.expansion(JSON.stringify({op,...params})));
+ function call(op,params={}){
+   const result=JSON.parse(Engine.api.expansion(JSON.stringify({op,...params})));
+   if(op==='catalog'){
+     const ult=result.characters.find(c=>c.id==='rodion_thumb')?.skills.find(s=>s.id==='RodionEyeUltimate');
+     // Two opening hits, twelve slashes, then three finishing hits.
+     if(ult?.events?.length===17){
+       const cuts=ult.events.slice(2,14);
+       const text=cuts.every(v=>v===cuts[0])?'十二连斩每刀基础伤害 '+cuts[0]+'。':'';
+       ult.note=ult.note.replace(/十二连斩每刀基础伤害 [0-9.]+。/,text);
+     }
+   }
+   return result;
+ }
  let db,info,timer,epoch=0;
  function warn(e){console.warn(e);note.textContent=String(e.message||e).trim().split('\n').at(-1)}
  function btn(parent,title,fn,cls=''){
