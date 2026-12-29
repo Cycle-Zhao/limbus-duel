@@ -252,6 +252,121 @@ world.events.subscribe('match_end', _web_end)
       else{lock=current;current.onrelease=()=>{if(lock===current)lock=null}}
     }catch{}finally{waking=false}
   }
+  // Team slots are keyed by side and original seat. An identity may appear many times.
+  const shards=(()=>{
+    const battle=$('battle'),stage=$('stage'),controls=battle.querySelector('.controls');
+    const portrait=matchMedia('(orientation: portrait)'),reduced=matchMedia('(prefers-reduced-motion: reduce)');
+    const art=new Map();
+    const teams=['A','B'].map(side=>{
+      const rail=put(battle,'div','','teamRail');
+      rail.dataset.side=side;
+      rail.setAttribute('role','group');rail.setAttribute('aria-label',side+' 队');
+      return {side,rail,items:[]};
+    });
+    webHost.statusIcon=(id,dead,w,h,rgba)=>{
+      art.set(id+dead,new ImageData(new Uint8ClampedArray(rgba),w,h));
+    };
+    function seat(team,id,i){
+      const el=put(team.rail,'div','','shard'),pic=put(el,'div');
+      el.setAttribute('role','img');
+      for(const dead of [false,true]){
+        const pixels=art.get(id+dead),c=put(pic,'canvas');
+        c.width=pixels.width;c.height=pixels.height;
+        c.getContext('2d').putImageData(pixels,0,0);
+      }
+      return {el,rank:i,dead:false};
+    }
+    function place(team,animate=false){
+      const {rows,step,side}=team;
+      if(!rows)return;
+      for(const item of team.items){
+        const x=Math.floor(item.rank/rows)*step*(side==='A'?1:-1),y=item.rank%rows*step;
+        const dest='translate('+x+'px, '+y+'px)',el=item.el;
+        if(animate&&dest===el.style.transform)continue;
+        item.move?.cancel();
+        if(animate&&!reduced.matches&&el.style.transform){
+          item.move=el.animate([{transform:el.style.transform},{transform:dest}],
+            {duration:500,easing:'cubic-bezier(.16,.8,.25,1)'});
+        }
+        el.style.transform=dest;
+      }
+    }
+    function layout(){
+      const n=Math.max(...teams.map(t=>t.items.length));
+      if(!n||battle.hidden)return;
+      const b=battle.getBoundingClientRect(),s=stage.getBoundingClientRect(),c=controls.getBoundingClientRect();
+      const top=portrait.matches,alongside=c.left>=s.right;
+      const left=s.left-b.left,right=(alongside?c.left:b.right)-s.right;
+      const width=top?b.width/2-5:Math.min(left,right);
+      const height=top?s.top-b.top:s.height;
+      const compact=!top&&s.height<320;
+      const gap=compact?2:top?3:4,pad=compact?3:top?7:6;
+      const target=top?Math.min(58,Math.round(b.width*.12)):Math.min(76,Math.round(s.height*.13));
+      // Prefer a single column while it is legible. Both teams share a scale.
+      let size=0,rows=n;
+      for(let cols=1;cols<=n;cols++){
+        const r=Math.ceil(n/cols);
+        const fit=Math.floor(Math.min(target,(width-2*pad+gap)/cols-gap,(height-2*pad+gap)/r-gap));
+        if(fit>size){size=fit;rows=r}
+        if(size>=target*.85)break;
+      }
+      size=Math.max(1,size);
+      for(const team of teams){
+        const {rail,side}=team;
+        const span=Math.ceil(team.items.length/rows)*(size+gap)-gap;
+        const inset=top?pad:(side==='A'?left:b.right-s.right)-span-Math.min(12,width-span-pad);
+        rail.style[side==='A'?'left':'right']=inset+'px';
+        rail.style.top=(top?pad:s.top-b.top+pad)+'px';
+        rail.style.width=span+'px';
+        rail.style.height=(Math.min(rows,team.items.length)*(size+gap)-gap)+'px';
+        rail.style.setProperty('--shard',size+'px');
+        team.rows=rows;team.step=size+gap;
+        place(team);
+      }
+      warm.position();
+    }
+    const observer=new ResizeObserver(layout);
+    function clear(){
+      observer.disconnect();
+      for(const t of teams){
+        clearTimeout(t.timer);t.items=[];t.rows=0;t.rail.replaceChildren();
+      }
+      battle.classList.remove('hasTeams');art.clear();
+    }
+    webHost.teamStatus=(json,fresh)=>{
+      const data=JSON.parse(json);
+      teams.forEach((team,t)=>{
+        if(fresh){
+          clearTimeout(team.timer);team.rail.replaceChildren();
+          team.items=data[t].map(([id],i)=>seat(team,id,i));
+        }
+        let changed=false;
+        data[t].forEach(([id,rank,dead],i)=>{
+          const item=team.items[i];
+          item.next=rank;
+          if(!fresh&&item.dead===dead)return;
+          item.dead=dead;changed=true;
+          item.el.classList.toggle('fallen',dead);
+          item.el.setAttribute('aria-label',team.side+(i+1)+' '+full(id)+(dead?' 阵亡':' 存活'));
+        });
+        if(!changed)return;
+        const reorder=()=>{
+          for(const item of team.items)item.rank=item.next;
+          place(team,!fresh);
+        };
+        clearTimeout(team.timer);
+        if(fresh||reduced.matches)reorder();
+        else team.timer=setTimeout(reorder,450);
+      });
+      if(fresh){
+        art.clear();
+        battle.classList.add('hasTeams');
+        for(const el of [battle,stage,controls,$('skillBar')])observer.observe(el);
+        layout();
+      }
+    };
+    return {clear};
+  })();
   // Cache only compressed files. The running world and its textures stay untouched.
   const warm=(()=>{
     const seenKey='limbus-battle-more-opened';
@@ -264,12 +379,18 @@ world.events.subscribe('match_end', _web_end)
       const stage=$('stage').getBoundingClientRect(),controls=document.querySelector('#battle .controls').getBoundingClientRect();
       const head=Math.max(0,document.querySelector('header').getBoundingClientRect().bottom);
       const W=document.documentElement.clientWidth,H=innerHeight;
-      const bottom=Math.max(stage.bottom,controls.bottom);
+      const skills=$('skillBar').getBoundingClientRect();
+      const bottom=Math.max(stage.bottom,controls.bottom,skills.bottom);
+      const rails=[...document.querySelectorAll('.hasTeams .teamRail')].map(el=>el.getBoundingClientRect());
+      const above=rails[0]?.bottom<=stage.top;
+      const left=rails.length&&!above?rails[0].left:stage.left;
+      const right=Math.max(rails.length&&!above?rails[1].right:stage.right,controls.right,skills.right);
       const regions=[
-        [0,bottom,W,H-bottom],[0,head,W,stage.top-head],
-        [0,stage.top,stage.left,stage.height],
-        [Math.max(stage.right,controls.right),stage.top,W-Math.max(stage.right,controls.right),stage.height]
+        [0,bottom,W,H-bottom],[0,head,W,(above?rails[0].top:stage.top)-head],
+        [0,stage.top,left,stage.height],
+        [right,stage.top,W-right,stage.height]
       ];
+      if(above)regions.push([rails[0].right,head,rails[1].left-rails[0].right,stage.top-head]);
       hint.style.visibility='hidden';
       for(const [x,y,w,h] of regions){
         if(w<40||h<40)continue;
@@ -480,7 +601,7 @@ world.events.subscribe('match_end', _web_end)
       }catch{}
       return base;
     }
-    return {begin,end,opened,menu,monitor,stop,manual,choose,canUpgrade,manualFx,canFx,chooseFx,
+    return {begin,end,opened,menu,monitor,stop,manual,choose,canUpgrade,manualFx,canFx,chooseFx,position,
       yield(){task?.part?.abort()},
       clear(){manual();manualFx();return stop()}};
   })();
@@ -506,5 +627,5 @@ world.events.subscribe('match_end', _web_end)
     lowFrames=fps<25?lowFrames+1:0;
     if(lowFrames>=4){warned=true;message('帧率偏低，可在选人页切换流畅画质',4500)}
   }
-  return {warm,begin,entry,pause,finish,versus,manual:false,performanceHint,open,body,note,put,button};
+  return {shards,warm,begin,entry,pause,finish,versus,manual:false,performanceHint,open,body,note,put,button};
 })();

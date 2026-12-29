@@ -73,6 +73,46 @@ progress{width:min(460px,75vw);accent-color:var(--gold)}
 #battle{display:flex;align-items:center;flex-direction:column;justify-content:center;min-height:calc(100dvh - var(--bar));gap:12px;padding:10px 0}
 #stage{width:min(100vw,calc((100dvh - var(--bar) - 80px) * 4 / 3),1280px);position:relative;box-shadow:0 0 0 1px #a9814f,0 10px 35px #0008}
 #fight{display:block;width:100%;height:auto}
+/* The two mirrored columns live entirely in the margins of the play area. */
+#battle.hasTeams{position:relative;--rail:clamp(46px,8dvh,82px);--reserve:80px;--manual:0px;
+ --room:calc(100dvh - var(--bar) - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+ min-height:var(--room)}
+#battle.hasTeams:has(#skillBar:not([hidden])){--manual:100px}
+#battle.hasTeams #stage{width:min(100%,calc((var(--room) - var(--reserve) - var(--manual)) * 4 / 3),1280px)}
+.teamRail{display:none;position:absolute;pointer-events:none;user-select:none}
+.hasTeams .teamRail{display:block}
+.shard,.shard>div,.shard canvas{width:var(--shard);height:var(--shard)}
+.shard{position:absolute;top:0;left:0}
+.teamRail[data-side=B] .shard{left:auto;right:0}
+.shard canvas{position:absolute;inset:0;object-fit:contain}
+.shard canvas+canvas{opacity:0}
+.shard.fallen{z-index:1}
+.shard.fallen canvas:first-child{opacity:0}
+.shard.fallen canvas+canvas{opacity:1}
+@media(prefers-reduced-motion:no-preference){
+ .shard.fallen>div{animation:shardFall .45s linear}
+ .shard.fallen canvas{transition:opacity .45s linear}
+}
+@keyframes shardFall{
+ 6%,27%{transform:translate(10%,6%)}14%,36%{transform:translate(-10%,-7%)}
+ 22%,48%{transform:translate(7%,-6%)}56%,74%{transform:translate(-6%,4%)}
+ 65%,84%{transform:translate(4%,-3%)}94%{transform:translate(-2%,1%)}
+}
+@media(orientation:landscape){
+ #battle.hasTeams #stage{max-width:calc(100% - 2 * var(--rail))}
+}
+@media(orientation:portrait){
+ /* Leave at least 76px above the stage without shifting it on tall phones. */
+ #battle.hasTeams{--reserve:146px;padding-top:clamp(10px,calc(216px + var(--manual) - (var(--room) - 75vw)),76px)}
+}
+@media(orientation:landscape) and (max-height:540px){
+ #battle.hasTeams{--rail:clamp(34px,12dvh,60px);--commands:104px}
+ #battle.hasTeams:has(#skillBar:not([hidden])){--commands:220px}
+ #battle.hasTeams #stage,#battle.hasTeams:has(#skillBar:not([hidden])) #stage{
+  margin-inline:var(--rail);max-width:none;
+  width:min(calc(100vw - var(--commands) - 2 * var(--rail) - env(safe-area-inset-left) - env(safe-area-inset-right)),calc((100dvh - 10px - env(safe-area-inset-top) - env(safe-area-inset-bottom))*4/3))
+ }
+}
 #pauseOverlay{position:absolute;inset:0;background:#0b0b0bd9;display:grid;align-content:center;justify-items:center;gap:14px}
 .controls,#skillBar{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
 .controls button,#skillBar button{min-height:36px;padding:0 14px;font-size:14px}

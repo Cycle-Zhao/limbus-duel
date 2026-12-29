@@ -46,6 +46,12 @@ function recordPlay(event,more={}){
 }
 let special=null,rate=1,elapsedStamp=0,playedMs=0;
 const face=id=>'faces/'+id+'.png';
+const healthMotion=$('healthMotion');
+try{healthMotion.checked=localStorage.getItem('limbus-health-motion')!=='0'}catch{}
+healthMotion.onchange=()=>{
+  try{localStorage.setItem('limbus-health-motion',healthMotion.checked?'1':'0')}catch{}
+  Engine.api.health_motion?.(healthMotion.checked);
+};
 const parallelButton=$('parallel');
 const parallelEnabled=()=>parallelButton.checked;
 try{parallelButton.checked=sessionStorage.getItem('limbus-parallel')!=='0'}catch{}

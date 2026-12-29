@@ -46,11 +46,12 @@ const AudioBus = {
     if(item){this.channels[i]=null;item.src.stop();item.gain.disconnect()}
   },
   halt(){this.channels.forEach((v,i)=>this.stop(i))},
-  play(i,name){
+  play(i,name,volume=1){
     this.stop(i);
     const clip=this.buffers.get(name);
     if(!clip)return;
     const ctx=this.ctx,src=ctx.createBufferSource(),gain=ctx.createGain();
+    gain.gain.value=Math.max(0,Math.min(1,volume));
     src.buffer=clip;src.connect(gain).connect(this.master);
     const entry={src,gain,end:ctx.currentTime+clip.duration};
     this.channels[i]=entry;
@@ -185,7 +186,7 @@ window.webHost={
   },
   busy:i=>!!AudioBus.channels[i],
   stop:i=>AudioBus.stop(i),
-  play:(i,name)=>AudioBus.play(i,name),
+  play:(i,name,volume)=>AudioBus.play(i,name,volume),
   volume(i,v){const c=AudioBus.channels[i];if(c)c.gain.gain.value=Math.max(0,Math.min(1,v))}
 };
 const Engine={
@@ -252,6 +253,31 @@ TextureCache.limit=40*1024**2
 
 # Small labels use SDL's normal blitter. Submit their nine layers as a batch.
 import game.utils as _utils, game.ui as _ui
+from pyodide.ffi import to_js as _to_js
+
+# Retain desktop slots (including reserves), death order, art and red tint.
+# Only transfer pixels once per identity and slot state when it changes.
+def _outside_status(self, surface, world, now=None):
+    if world.match_layout == 'duel':
+        return
+    fresh = getattr(self, '_web_slots', None) is not world.status_slots
+    if not fresh and self._web_seq == world._status_dead_seq:
+        return
+    self._web_slots = world.status_slots
+    self._web_seq = world._status_dead_seq
+    teams = []
+    for side in 'AB':
+        slots = world.status_slots[side]
+        ranks = {id(slot): i for i, slot in enumerate(_ui.order_status_slots(slots))}
+        teams.append([(slot['cfg']['id'], ranks[id(slot)], slot['dead']) for slot in slots])
+    if fresh:
+        for name in {item[0] for team in teams for item in team}:
+            for dead in (False, True):
+                icon = self._status_icon(name, 144, dead)
+                webHost.statusIcon(name, dead, *icon.get_size(), _to_js(pg.image.tobytes(icon,'RGBA')))
+    webHost.teamStatus(json.dumps(teams), fresh)
+
+UI.draw_team_status = _outside_status
 _outline_native = _utils.draw_text_outline
 @lru_cache(16)
 def _outline_offsets(d):
@@ -303,6 +329,13 @@ _Actor.draw_ghosts=_draw_ghosts
 # Only renderers see display copies. Mask builders retain the original texture.
 from game import gregor, wax, prescript, index_yisang, faust_shi, wcorp, outis, rouge, thumb_rodion
 from game import entities as _entities
+
+def health_motion(enabled):
+    _entities.WEB_TRAILS = enabled
+    if not enabled and world is not None:
+        for actor in world.characters:
+            actor.health_trail = None
+
 from types import FunctionType
 
 def _visual(fn, **bindings):
@@ -358,7 +391,8 @@ def _reset_visuals():
     gregor._BLOOD_HAND_IMAGE=faust_shi._ARROW_IMAGE=outis._CLOCK_IMAGE=wcorp._RIFT_IMAGE=None
 
 `);
-    for(const name of ['setup','movement','command','frame','teardown','shuffle','expansion'])this.api[name]=this.py.globals.get(name);
+    for(const name of ['setup','health_motion','movement','command','frame','teardown','shuffle','expansion'])this.api[name]=this.py.globals.get(name);
+    this.api.health_motion(byId('healthMotion').checked);
     this.stats.boot=Math.round(performance.now()-t);
   },
   bitmaps:new Map(),
@@ -479,6 +513,7 @@ def _reset_visuals():
     return winner;
   },
   finish(){
+    Desk.shards.clear();
     this.py.runPython('_reset_visuals()');
     this.api.teardown();AudioBus.halt();
   }
