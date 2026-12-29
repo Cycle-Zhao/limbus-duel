@@ -259,5 +259,5 @@ body{padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-i
  body:not(.playing) nav{gap:3px}
 }
 @media(max-width:402px){body:not(.playing) .brand span{display:none}}
-@media(max-width:362px){body:not(.playing) .brand strong{display:none}}
+@media(max-width:389px){body:not(.playing) .brand strong{display:none}}
 @media(max-width:350px){body:not(.playing) nav{gap:2px}}

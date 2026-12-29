@@ -103,15 +103,15 @@ if(typeof Units!=='undefined'&&Units.enabled&&$('quality')){
   const btn=$('quality');
   function renderQuality(){
     btn.hidden=false;renderFx();
-    btn.textContent=['极速','原画质','低画质'][Units.level];
+    btn.textContent=['流畅画质','原画质','标准画质'][Units.level];
     btn.setAttribute('aria-pressed',String(Units.level!==1));
-    btn.title=['极速 · 同步加载音效，点击切换原画质','点击切换低画质','点击切换极速'][Units.level];
+    btn.title=['流畅画质 · 同步加载音效，点击切换原画质','点击切换标准画质','点击切换流畅画质'][Units.level];
   }
   btn.onclick=()=>{
     if(!['modes','draft'].includes(view))return;
     Desk.warm.manual();Units.toggle();renderQuality();Signals.trace('quality',{q:Units.level});
     if(view==='draft')Units.preview(Engine.needed(slots));
-    message(['极速 · 同步加载音效','已恢复原画质','低画质 · 图片宽高减半'][Units.level]);
+    message(['流畅画质 · 同步加载音效','已恢复原画质','标准画质 · 图片宽高减半'][Units.level]);
   };
   renderQuality();
 }

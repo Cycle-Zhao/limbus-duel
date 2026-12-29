@@ -178,7 +178,7 @@ world.events.subscribe('match_end', _web_end)
   }
   function versus(opt){
     const ids=opt?.ids||slots,n=opt?.split||split();
-    $('versusMode').textContent=(opt?.title||(chain?'连续单挑':titles[selected]))+'　/　'+['极速','原画质','低画质'][Units.level];
+    $('versusMode').textContent=(opt?.title||(chain?'连续单挑':titles[selected]))+'　/　'+['流畅画质','原画质','标准画质'][Units.level];
     [ids.slice(0,n),ids.slice(n)].forEach((ids,i)=>{
       const team=$(i?'rightTeam':'leftTeam');team.replaceChildren();
       team.dataset.count=ids.length;team.classList.toggle('crowded',ids.length>6);
@@ -290,7 +290,7 @@ world.events.subscribe('match_end', _web_end)
       try{localStorage.setItem(seenKey,'1')}catch{}
     }
     addEventListener('storage',e=>{if(e.key===seenKey&&e.newValue==='1'){seen=true;hide()}});
-    const labels=['低画质','原画质','高清特效'],autoKey='limbus-quality-auto',targetKey='limbus-quality-target';
+    const labels=['标准画质','原画质','高清特效'],autoKey='limbus-quality-auto',targetKey='limbus-quality-target';
     const fxKey='limbus-fx-ready';
     let applyFx=false;
     try{applyFx=localStorage.getItem(fxKey)==='1'}catch{}
@@ -347,7 +347,7 @@ world.events.subscribe('match_end', _web_end)
       if(s.groups.some(id=>hdFx[id]))s.levels.push(2);
       await refresh(s);
       if(s===current&&Units.level===0&&!seen&&s.plan?.[0].left&&view==='battle'&&!document.hidden)
-        notify('老老实实用极速模式很枯燥吧','点开"..."利用现在的时间加载更高的画质吧( •̀ .̫ •́ )✧');
+        notify('老老实实用流畅画质很枯燥吧','点开"..."利用现在的时间加载更高的画质吧( •̀ .̫ •́ )✧');
     }
     const same=(job,s)=>s&&job.groups.length===s.groups.length&&s.groups.every(id=>job.groups.includes(id));
     function render(){
@@ -504,7 +504,7 @@ world.events.subscribe('match_end', _web_end)
   function performanceHint(fps){
     if(warned||Units.level===0||paused)return;
     lowFrames=fps<25?lowFrames+1:0;
-    if(lowFrames>=4){warned=true;message('帧率偏低，可在选人页切换极速画质',4500)}
+    if(lowFrames>=4){warned=true;message('帧率偏低，可在选人页切换流畅画质',4500)}
   }
   return {warm,begin,entry,pause,finish,versus,manual:false,performanceHint,open,body,note,put,button};
 })();

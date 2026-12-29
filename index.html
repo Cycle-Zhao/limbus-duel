@@ -2,7 +2,7 @@
 <html lang="zh-CN"><head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark"><title>LIMBUS 对决</title>
-<link rel="stylesheet" href="style.css?v=28"><link rel="stylesheet" href="expansion.css?v=18"><link rel="icon" href="favicon.png">
+<link rel="stylesheet" href="style.css?v=28q"><link rel="stylesheet" href="expansion.css?v=18"><link rel="icon" href="favicon.png">
 <meta name="theme-color" content="#181413">
 <link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="favicon.png">
 </head>
@@ -22,7 +22,7 @@
   <div class="brand"><img class="seal" src="favicon.png" alt="">
     <strong>LIMBUS<span>对决</span></strong></div>
   <nav>
-    <button id="quality" hidden aria-pressed="false" title="低分辨率模式 · 缩小战斗图片，节省流量">原画质</button>
+    <button id="quality" hidden aria-pressed="false" title="切换画质">原画质</button>
     <button id="fxQuality" hidden>流畅特效</button>
     <button id="bgm" aria-pressed="false" title="背景音乐"><svg><use href="#music"/></svg><span>BGM 关</span></button>
     <button id="sound" title="静音" aria-label="静音"><svg><use href="#volume"/></svg></button>
@@ -141,7 +141,7 @@
 <dialog id="exp"><div class="deskTop"><div><small id="expTag"></small><h2 id="expTitle"></h2></div><button id="expClose" aria-label="关闭">×</button></div><div id="expBody"></div><p role="status" id="expNote"></p></dialog>
 <dialog id="help"><form method="dialog" style="float:right;margin:0"><button autofocus aria-label="关闭操作说明" style="width:42px;min-height:42px;margin:0">×</button></form><small>CONTROLS</small><h2>操作说明</h2>
 <label style="display:flex;align-items:center;gap:8px;min-height:38px;cursor:pointer"><input type="checkbox" id="parallel" checked autocomplete="off" style="width:18px;height:18px;accent-color:var(--gold)">同时进行多人动画</label>
-<p>联网首次默认低画质。点击顶部画质按钮可切换极速、原画质和低画质，浏览器会记住你的选择。极速模式图片较模糊，音效可能稍晚响起。</p><p>选择对战模式，点选人格依次入队。点击槽位可替换，再点当前槽位可移除。双方可选相同人格。</p>
+<p>联网首次默认标准画质。点击顶部画质按钮可切换流畅画质、原画质和标准画质，浏览器会记住你的选择。流畅画质下图片较模糊，音效可能稍晚响起。</p><p>选择对战模式，点选人格依次入队。点击槽位可替换，再点当前槽位可移除。双方可选相同人格。</p>
 <p>随机补满会保留已选人格，优先抽取未出场的正式人格。带「测试」标记的两名 LCB 人格仅供手选。</p>
 <p>默认自动战斗。按 M 切到手动后，使用数字键或「技能」面板，按当前场上前两名角色的技能顺序施放。沙盒中改为双方首位，可用 WASD 和方向键分别移动。部分技能受阶段、距离或冷却限制。</p>
 <p>手机长按查看人格，点按一次加入，快速双击同一人格只加入一次。拖动阵容头像可交换位置。战斗时点「•••」切换手动、全屏或保持亮屏。</p>
@@ -153,8 +153,8 @@
 <dl><dt>方向键 / Enter</dt><dd>移动选择 / 确认</dd><dt>空格 / R / Esc</dt><dd>暂停或继续 / 重战 / 返回</dd><dt>M / F</dt><dd>自动或手动 / 全屏</dd><dt>1 2 3 4 5</dt><dd>场上第 1 位的技能</dd><dt>8 9 0 7 6</dt><dd>场上第 2 位的技能</dd><dt>G / Tab</dt><dd>切换场地 / 调试信息</dd></dl>
 <form method="dialog"><button class="primary">关闭</button></form></dialog>
 <canvas id="canvas" hidden></canvas>
-<script src="data.js?v=28"></script><script src="network.js?v=28"></script><script src="unit-index.js?v=28"></script><script src="fx-index.js?v=28"></script><script src="units.js?v=22"></script><script src="platform.js?v=28"></script><script src="music/tracks.js?v=28"></script><script src="events.js?v=28"></script><script src="game.js?v=28"></script>
-<script src="desk.js?v=22"></script><script src="media-index.js?v=28"></script><script src="expansion.js?v=28"></script><script src="offline.js?v=22"></script>
+<script src="data.js?v=28"></script><script src="network.js?v=28"></script><script src="unit-index.js?v=28"></script><script src="fx-index.js?v=28"></script><script src="units.js?v=22"></script><script src="platform.js?v=28"></script><script src="music/tracks.js?v=28"></script><script src="events.js?v=28"></script><script src="game.js?v=28q"></script>
+<script src="desk.js?v=28q"></script><script src="media-index.js?v=28"></script><script src="expansion.js?v=28"></script><script src="offline.js?v=28q"></script>
 <!-- Cloudflare Web Analytics -->
 <script type='module' src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "19aeba3500494f06bbfd602f2a57270b"}'></script>
 <!-- End Cloudflare Web Analytics -->

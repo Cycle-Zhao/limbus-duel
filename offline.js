@@ -146,7 +146,7 @@
   $('cacheBtn').onclick=()=>{
     open('OFFLINE  /  STORAGE','离线资源');
     if(!available){put(body,'p','请使用支持离线缓存的浏览器打开 HTTPS 游戏网址。双击本地完整版无需另行安装。');return}
-    put(body,'b','当前画质　'+['极速','原画质','低画质'][Units.level]);
+    put(body,'b','当前画质　'+['流畅画质','原画质','标准画质'][Units.level]);
     Desk.warm.monitor();
     put(body,'p','正在检查资源…').id='storageSummary';
     put(body,'progress').id='storageMeter';
