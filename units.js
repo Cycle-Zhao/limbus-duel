@@ -25,7 +25,9 @@ const Units=(()=>{
     if(level===1)return [];
     return [...(staticFx[id]||[]),...(hd?hdFx[id]||[]:[])];
   }
-  const cache=enabled&&window.caches?caches.open('limbus-units-v1').catch(()=>null):null;
+  const cache=(async()=>{
+    try{return enabled?await window.caches?.open('limbus-units-v1'):null}catch{return null}
+  })();
   const jobs=new Map(),waiting=[];
   let running=0,timer;
   const total=id=>unitIndex[id].concat(extras(id)).reduce((a,p)=>a+p[1],0);
@@ -38,7 +40,7 @@ const Units=(()=>{
   }
   async function read(job,[hash,size],folder=job.folder){
     const url=new URL(folder+hash+'.bin',location.href),store=await cache;
-    let error;
+    let error,whole=false;
     if(job.cancelled)throw Error('已停止');
     const bytes=new Uint8Array(size);
     let offset=0;
@@ -49,6 +51,13 @@ const Units=(()=>{
       let clock,direct=null;
       const reset=()=>{clearTimeout(clock);clock=setTimeout(()=>stop.abort(),optional?4500:15000)};
       try{
+        // A restrictive proxy can reject both Range and rescue files.
+        // Give the last request a fresh full response in that case.
+        if(attempt===2&&whole){
+          await new Promise(resolve=>setTimeout(resolve,350));
+          if(job.cancelled)throw Error('已停止');
+          offset=0;
+        }
         reset();
         const hit=!attempt&&store&&await store.match(url).catch(()=>null);
         if(job.cancelled)throw Error('已停止');
@@ -70,18 +79,24 @@ const Units=(()=>{
               reset();
             }
           }
-          while(offset<size){
-          const end=attempt?Math.min(offset+131072,size):size;
-          const headers=attempt?{Range:'bytes='+offset+'-'+(end-1)}:{};
-          if(!hit)direct=attempt?'分段':'原站';
+        while(offset<size){
+          const partial=attempt&&!(attempt===2&&whole);
+          const end=partial?Math.min(offset+131072,size):size;
+          const headers=partial?{Range:'bytes='+offset+'-'+(end-1)}:{};
+          if(!hit)direct=partial?'分段':'原站';
           const res=hit||await fetch(url,{signal:stop.signal,headers,cache:attempt?'reload':'default'});
           if(!res.ok)throw Error('HTTP '+res.status);
           if(res.status===200)offset=0;
-          const reader=res.body.getReader();
-          for(;;){
-            const part=await reader.read();
-            if(part.done)break;
-            reset();bytes.set(part.value,offset);offset+=part.value.length;
+          if(!res.body?.getReader){
+            const part=new Uint8Array(await res.arrayBuffer());
+            bytes.set(part,offset);offset+=part.length;
+          }else{
+            const reader=res.body.getReader();
+            for(;;){
+              const part=await reader.read();
+              if(part.done)break;
+              reset();bytes.set(part.value,offset);offset+=part.value.length;
+            }
           }
           if(offset!==(res.status===200?size:end))throw Error('文件不完整');
         }
@@ -95,10 +110,16 @@ const Units=(()=>{
           if(job.background)await write;else await write.catch(()=>{});
         }
         return bytes;
-      }catch(e){error=e;stop.abort();if(job.cancelled||e.name==='QuotaExceededError')throw e;if(direct)window.Signals?.route(direct,false)}
+      }catch(e){
+        error=e;
+        if(attempt===1)whole=!offset||offset>=size||e.name!=='AbortError';
+        stop.abort();
+        if(job.cancelled||e.name==='QuotaExceededError')throw e;
+        if(direct)window.Signals?.route(direct,false);
+      }
       finally{clearTimeout(clock);job.controllers?.delete(stop)}
     }
-    throw Error('资源下载失败 '+hash.slice(0,7)+' '+error.message);
+    throw Object.assign(Error('资源下载失败 '+hash.slice(0,7)+' '+error.message),{cause:error});
   }
   // Use the same URLs, integrity validation and cache as normal scene loads.
   async function cachePlan(groups){
@@ -114,7 +135,7 @@ const Units=(()=>{
   async function cachePart(folder,part,signal){
     const job={folder,background:true,done:0,controllers:new Set()};
     const stop=()=>{job.cancelled=true;for(const ctrl of job.controllers)ctrl.abort()};
-    signal.throwIfAborted();
+    checkLoadAbort(signal);
     signal.addEventListener('abort',stop,{once:true});
     try{await read(job,part)}finally{signal.removeEventListener('abort',stop)}
   }
@@ -132,28 +153,28 @@ const Units=(()=>{
     const detail=overlay(level!==1&&hd?hdFx[id]||[]:[]);
     job.promise=Promise.all([base,icons,detail]).then(([a,b,c])=>a.concat(b,c)).catch(error=>{
       if(jobs.get(id)===job)jobs.delete(id);
+      stopJob(job);
       return {error};
     });
     pump();
     return job;
   }
+  function stopJob(job){
+    job.cancelled=true;
+    for(const ctrl of job.controllers)ctrl.abort();
+    for(let i=waiting.length-1;i>=0;i--){
+      if(waiting[i].job===job)waiting.splice(i,1)[0].reject(Error('阵容已变更'));
+    }
+  }
   function select(ids){
     const keep=new Set(ids);
     for(const [id,job] of jobs)if(!keep.has(id)){
-      job.cancelled=true;
-      for(const ctrl of job.controllers)ctrl.abort();
+      stopJob(job);
       jobs.delete(id);
     }
     for(const [id,job] of effects)if(!keep.has(id)){
-      job.cancelled=true;
-      for(const ctrl of job.controllers)ctrl.abort();
+      stopJob(job);
       effects.delete(id);
-    }
-    for(let i=waiting.length-1;i>=0;i--){
-      const task=waiting[i];
-      if(jobs.get(task.job.id)!==task.job){
-        waiting.splice(i,1);task.reject(Error('阵容已变更'));
-      }
     }
     for(const id of keep)if(!Engine.packs.has(id))schedule(id);
   }
@@ -175,7 +196,7 @@ const Units=(()=>{
     try{
       await Promise.all(active.map(async job=>{
         const result=await job.promise;
-        if(result.error)throw Error((DATA.roster[job.id]?.name||'公共资源')+' '+result.error.message);
+        if(result.error)throw Object.assign(Error((DATA.roster[job.id]?.name||'公共资源')+' '+result.error.message),{cause:result.error});
       }));
     }finally{clearInterval(interval)}
     await waitAudio(sounds,report);

@@ -62,6 +62,17 @@ const AudioBus = {
 const measure=document.createElement('canvas').getContext('2d',{willReadFrequently:true});
 const swords=new Map(),rotator=new OffscreenCanvas(1,1).getContext('2d',{willReadFrequently:true});
 window.webHost={
+  dawn:null,
+  // pygame-ce BLEND_RGB_MULT with equal channel factors. RGBX and BGRA
+  // share the same lanes. Preserve alpha and avoid copying the stage.
+  dawnShade(address,count,k){
+    const pixels=Engine.py._module.HEAPU32;
+    for(let i=address>>>2,end=i+count;i<end;i++){
+      const c=pixels[i];
+      pixels[i]=(c&0xff000000)|((((c&0xff00ff)*k+0xff00ff)>>>8)&0xff00ff)|
+        ((((c&0xff00)*k+0xff00)>>>8)&0xff00);
+    }
+  },
   // Same integer alpha formula as pygame-ce. Most of a ghost's surface is
   // transparent. Skip those pixels before reading the stage from WASM memory.
   flash(dst,R,G,B,a){
@@ -397,17 +408,42 @@ def _reset_visuals():
   },
   bitmaps:new Map(),
   drop(name){
+    if(name==='game/dawn_fx/browser.js')webHost.dawn?.unload();
     this.py.FS.unlink(name);
     this.bitmaps.get(name)?.img.close();this.bitmaps.delete(name);
     AudioBus.buffers.delete(name);
   },
   async mount(entries){
     const fs=this.py.FS, paths=[], jobs=[], dirs=new Set();
+    const dawnFiles=entries.filter(([name])=>name.startsWith('game/dawn_fx/')&&!name.endsWith('.py'));
+    if(dawnFiles.length) {
+      const textures={};
+      try{
+        const [,code]=dawnFiles.find(([name])=>name.endsWith('/browser.js'));
+        if(!webHost.dawn){
+          const url=URL.createObjectURL(new Blob([typeof code==='string'?decode(code):code],{type:'text/javascript'}));
+          try{await script(url)}finally{URL.revokeObjectURL(url)}
+        }
+        for(const [name,b] of dawnFiles)if(name.endsWith('.png')){
+          const key=name.split('/').pop().slice(0,-4);
+          textures[key]=b.img||await createImageBitmap(new Blob([typeof b==='string'?decode(b):b],{type:'image/png'}));
+        }
+        if(Object.keys(textures).length!==10)throw Error('黎明特效包不完整');
+        webHost.dawn.mount(textures,Units.hd?1:Units.level);
+      }catch(e){
+        for(const img of Object.values(textures))img.close();
+        for(const [,data] of entries)data.img?.close();
+        throw e;
+      }
+    }
     for(const [name,b64] of entries){
       const bytes=typeof b64==='string'?decode(b64):b64;
       const dir=name.slice(0,name.lastIndexOf('/'));
       if(!dirs.has(dir)){fs.mkdirTree(dir);dirs.add(dir)}
-      if(bytes.img){
+      if(name.startsWith('game/dawn_fx/')&&!name.endsWith('.py')){
+        // The original desktop renderer is redirected to the Canvas compositor.
+        fs.writeFile(name,new Uint8Array());
+      }else if(bytes.img){
         this.bitmaps.set(name,bytes);
         fs.writeFile(name,new Uint8Array());
       }else if(/\.(wav|ogg)$/i.test(name)){
@@ -445,10 +481,10 @@ def _reset_visuals():
   },
   async prepareMatch(opt,report,signal,lineup){
     const t=performance.now();
-    signal?.throwIfAborted();
+    checkLoadAbort(signal);
     const needed=new Set(this.needed(opt.ids));
     if(typeof Units!=='undefined')await Units.prepare([...needed],report);
-    signal?.throwIfAborted();
+    checkLoadAbort(signal);
     for(const [key,files] of this.packs){
       if(needed.has(key))continue;
       for(const name of files){
@@ -464,13 +500,13 @@ def _reset_visuals():
     let ahead=null;
     try{
       for(let i=0;i<keys.length;i++){
-        signal?.throwIfAborted();
+        checkLoadAbort(signal);
         const key=keys[i];
         report(key,i+1,keys.length);
         const pending=ahead;
         ahead=null;
         const entries=await (pending||read(key));
-        if(signal?.aborted){close(entries);signal.throwIfAborted()}
+        if(signal?.aborted){close(entries);checkLoadAbort(signal)}
         if(i+1<keys.length&&typeof Units!=='undefined'&&Units.enabled){
           ahead=read(keys[i+1]);
           ahead.catch(()=>{}); // Errors are propagated on the next iteration.
@@ -478,7 +514,7 @@ def _reset_visuals():
         const files=await this.mount(entries);
         if(signal?.aborted){
           for(const name of files)this.drop(name);
-          signal.throwIfAborted();
+          checkLoadAbort(signal);
         }
         this.packs.set(key,files);
       }
@@ -486,7 +522,7 @@ def _reset_visuals():
     report('start',needed.size,needed.size);
     if(lineup)await lineup;
     await nextPaint();
-    signal?.throwIfAborted();
+    checkLoadAbort(signal);
     // Python parses integer literals exactly, including seeds beyond JS safe integers.
     let payload=JSON.stringify(opt);
     if((opt.replay||opt.rules) && opt.replaySeed!=null){
@@ -500,7 +536,10 @@ def _reset_visuals():
     this.stats.prepare=Math.round(performance.now()-t);
   },
   tick(count,fps,elapsed=0){
+    this.dawnPace=elapsed>.05 ? .05/elapsed : 1;
+    this.composed=false;
     const winner=this.api.frame(count,fps,elapsed);
+    if(this.composed)return winner;
     const buffer=this.py._module.HEAPU8.buffer;
     if(!this.screen||this.screen.data.buffer!==buffer||this.screen.data.byteOffset!==this.address){
       this.screen=new ImageData(new Uint8ClampedArray(buffer,this.address,960*720*4),960,720);
@@ -513,6 +552,8 @@ def _reset_visuals():
     return winner;
   },
   finish(){
+    this.dawnPace=1;
+    webHost.dawn?.reset();
     Desk.shards.clear();
     this.py.runPython('_reset_visuals()');
     this.api.teardown();AudioBus.halt();

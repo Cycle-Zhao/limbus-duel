@@ -96,6 +96,7 @@ const Expansion=(()=>{
    let index=rounds.length-1,tab=0;
    const panes=['总览','生存','技能','击杀时间线','特殊机制'];
    const titlesByKey=Object.fromEntries((info??=call('catalog')).characters.flatMap(c=>c.skills.map(s=>[s.id,s.title])));
+   titlesByKey.DawnReflect='黎明事务所反伤';
    const skill=k=>titlesByKey[k]||k||'未知来源';
    function render(){
      body.replaceChildren();

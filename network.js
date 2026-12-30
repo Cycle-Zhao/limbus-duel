@@ -1,9 +1,14 @@
 'use strict';
-const engineChunks={"pyodide.asm.wasm":[["673a9baa17b09664f62d278a8ffed0df3c5b1862b9e23d64b65cb065cdec42ac",524288],["c9188e35410ca2e91a8094bef5aaef1a2cc3549417f5b9fbc5da3a777c2d27a7",524288],["fd7c569438147aa7404fa5b9050e343a80c92dbbbcfccecd9e34669b1e6ffa99",524288],["da9c2ac73954fcba0fa7d3d0559dab3b400143ab3ff5e0e7262074be873a6f99",524288],["549057b942cd13d49755e3e4502728df2b82e0cb0f9558cfcef239cca4085cd2",524288],["ae30178583d263cf88ef82613ea1301c32c2410beb26a4d8911c7cf16da5334a",198170]],"python_stdlib.zip":[["8d6036ad2c66db2c4e42ab31822bade8ff6868c6866a1cd0af850a2bb2150c87",524288],["d90a3e57975578c97fcdfe1a5a15d08798fcdb4ba3b7f4c5e5cfb82c0cd3e7fc",524288],["873da86dc9594cb9710f21ac99799c53c1b9b9496c8105c54247f4c762ff298d",524288],["bf544ff89f3642966c42a69ff0425131f987ac4c20bb5b7371b0a04e9bec5895",524288],["6cdf37e2b415b420acf26c82507fd5ab57137cc2dc4c2ba1d83a4308ea1329bf",1566]],"pyodide-lock.json":[["090d1067de452d40a97d7b7fe2cfa1dc39ce1efd5f42077281903218765d50fd",29001]],"pyodide.asm.js":[["ae35a6ef74ad4897ad35ebf918a6a4a769dd1d126b22396eecc8ed174446bbc4",222016]],"loader.js":[["277d317bf8e7d2ed65eb0927a2ea4a1f585efbdebbe84be62c58e67cdc055a29",7054]],"pygame_ce-2.5.6.dev2-cp313-cp313-pyodide_2025_0_wasm32.whl":[["63057442739f30fad6d5c655734eef66d1f4155ca4850d6249b07db95419421f",524288],["7988bd59e06f49ea0f258227c2f075e3dab2dcf2b1184177d73015269f2e492c",524288],["973bc5c0b9c1dcf1c26fb74b8e185c2fbebfab01e5cb990259c6ef8223223585",524288],["62e0824d6d07598f911ecd44a0205c71bf21b55c436d619ede283805105f26e3",5243]],"bridge.js":[["1c445cc385dabe13af4b487c02e9d0341057e6a31aa81032cd2c38a363658812",5947]],"engine.js":[["c846d33b568d8ca4238eea106ae9f163b107e1c5f99f6ff2850009dced96b42d",329339]]};
+const engineChunks={"pyodide.asm.wasm":[["673a9baa17b09664f62d278a8ffed0df3c5b1862b9e23d64b65cb065cdec42ac",524288],["c9188e35410ca2e91a8094bef5aaef1a2cc3549417f5b9fbc5da3a777c2d27a7",524288],["fd7c569438147aa7404fa5b9050e343a80c92dbbbcfccecd9e34669b1e6ffa99",524288],["da9c2ac73954fcba0fa7d3d0559dab3b400143ab3ff5e0e7262074be873a6f99",524288],["549057b942cd13d49755e3e4502728df2b82e0cb0f9558cfcef239cca4085cd2",524288],["ae30178583d263cf88ef82613ea1301c32c2410beb26a4d8911c7cf16da5334a",198170]],"python_stdlib.zip":[["8d6036ad2c66db2c4e42ab31822bade8ff6868c6866a1cd0af850a2bb2150c87",524288],["d90a3e57975578c97fcdfe1a5a15d08798fcdb4ba3b7f4c5e5cfb82c0cd3e7fc",524288],["873da86dc9594cb9710f21ac99799c53c1b9b9496c8105c54247f4c762ff298d",524288],["bf544ff89f3642966c42a69ff0425131f987ac4c20bb5b7371b0a04e9bec5895",524288],["6cdf37e2b415b420acf26c82507fd5ab57137cc2dc4c2ba1d83a4308ea1329bf",1566]],"pyodide-lock.json":[["090d1067de452d40a97d7b7fe2cfa1dc39ce1efd5f42077281903218765d50fd",29001]],"pyodide.asm.js":[["ae35a6ef74ad4897ad35ebf918a6a4a769dd1d126b22396eecc8ed174446bbc4",222016]],"loader.js":[["277d317bf8e7d2ed65eb0927a2ea4a1f585efbdebbe84be62c58e67cdc055a29",7054]],"pygame_ce-2.5.6.dev2-cp313-cp313-pyodide_2025_0_wasm32.whl":[["63057442739f30fad6d5c655734eef66d1f4155ca4850d6249b07db95419421f",524288],["7988bd59e06f49ea0f258227c2f075e3dab2dcf2b1184177d73015269f2e492c",524288],["973bc5c0b9c1dcf1c26fb74b8e185c2fbebfab01e5cb990259c6ef8223223585",524288],["62e0824d6d07598f911ecd44a0205c71bf21b55c436d619ede283805105f26e3",5243]],"bridge.js":[["80824fe7cf3f57c1d46eb61ea1d2d9e218f866d78f20d1464cf9fb8d4d7aca2d",6062]],"engine.js":[["3f89093dc91223bc5cf235388d1dcd9fbe65ccd924118c541a44c0749e505f16",349323]]};
 const repairBlocks={"pyodide.asm.wasm": "7b361c488a8d650535b497f541f791ccc0b96a51f4245b7e3565cf7381ef7c9d", "python_stdlib.zip": "200cadb22c9ac89226ace58c812e70535a66b566e590f5b027b15b818b14b32d", "pygame_ce-2.5.6.dev2-cp313-cp313-pyodide_2025_0_wasm32.whl": "1992e899ada91227ee53733ac1fd417c47e2a7ebfc4f14b15849d25497262498"};
+// Some mobile WebViews expose AbortSignal without throwIfAborted.
+function checkLoadAbort(signal){
+  if(signal?.aborted)throw signal.reason||new DOMException('Cancelled','AbortError');
+}
 // Download only the current engine. A failed connection costs at most one block per worker.
 async function downloadEngine(report){
-  const cache=await window.caches?.open('limbus-engine-v1').catch(()=>null);
+  let cache;
+  try{cache=await window.caches?.open('limbus-engine-v1')}catch{}
   const queue=Object.values(engineChunks).flat(), total=queue.reduce((s,p)=>s+p[1],0);
   const blocks=new Map();
   let done=0;
@@ -13,7 +18,8 @@ async function downloadEngine(report){
   const revision='33d8d26ff2ca4db461e7a5201b05a007e540ac30';
   const originOnly=new Set([
     ...engineChunks['bridge.js'],...engineChunks['engine.js'],
-    ...fullUnits.rodion_thumb,...liteUnits.rodion_thumb,...fastUnits.rodion_thumb,effectUnits.rodion_thumb
+    ...fullUnits.rodion_thumb,...liteUnits.rodion_thumb,...fastUnits.rodion_thumb,effectUnits.rodion_thumb,
+    ...fullUnits.gregor_dawn,...liteUnits.gregor_dawn,...fastUnits.gregor_dawn,effectUnits.gregor_dawn
   ].map(([hash])=>hash));
   const routes=[{name:'原站',base:new URL('./',location.href).href}];
   if(location.hostname==='cycle-zhao.github.io'&&location.pathname.startsWith('/limbus-duel/')){
@@ -83,7 +89,7 @@ async function downloadEngine(report){
       }
     }
     const cancel=()=>{for(const ctrl of pending)ctrl.abort()};
-    signal?.throwIfAborted();
+    checkLoadAbort(signal);
     signal?.addEventListener('abort',cancel,{once:true});
     let hedge;
     try{
@@ -107,14 +113,14 @@ async function downloadEngine(report){
       try{return await Promise.any([primary,alternate])}
       catch(e){
         const last=best(used);
-        signal?.throwIfAborted();
+        checkLoadAbort(signal);
         if(last&&last.until<=Date.now())try{return await attempt(last)}
-        catch{signal?.throwIfAborted()}
+        catch{checkLoadAbort(signal)}
         if(backup.until>Date.now()||backup.active>=2)throw e;
         if(engine)showRoute('备用线路 · '+backup.name);
         try{return await attempt(backup)}
         catch{
-          signal?.throwIfAborted();
+          checkLoadAbort(signal);
           if(engine)showRoute('回退原站');
           return await attempt(routes[0]);
         }

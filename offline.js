@@ -100,7 +100,7 @@
               job.signal.addEventListener('abort',stop,{once:true});
               const timer=setTimeout(stop,45000);
               try{
-                job.signal.throwIfAborted();
+                checkLoadAbort(job.signal);
                 const res=await fetch(url,{signal:ctrl.signal,cache:'reload',credentials:'omit'});
                 if(res.status!==200)throw Error();
                 const bytes=await res.arrayBuffer();

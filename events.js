@@ -73,8 +73,8 @@ window.Signals=(()=>{
   }
   function enqueue(event,data={}){
     if(!active())return;
-    const {mode,q,ids,split,stage,ms,duration,track,side,players,counts,seed,setup,parallel}=data;
-    const row={visitor,sid,seq:seq++,event,t:Date.now(),device,version:DATA.build,mode,q,ids,split,stage,ms,duration,track,side,players,counts,seed,setup,parallel};
+    const {mode,q,ids,split,stage,reason,ms,duration,track,side,players,counts,seed,setup,parallel}=data;
+    const row={visitor,sid,seq:seq++,event,t:Date.now(),device,version:DATA.build,mode,q,ids,split,stage,reason,ms,duration,track,side,players,counts,seed,setup,parallel};
     row.id=sid+'/'+row.seq;
     pending.set(row.id,row);
     storage(store=>{store.put(row)});

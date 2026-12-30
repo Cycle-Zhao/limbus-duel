@@ -178,26 +178,27 @@ $('minus').onclick=()=>resize(size-1);$('plus').onclick=()=>resize(size+1);
 $('chain').onclick=()=>resize(chain?1:3,!chain);
 $('clear').onclick=()=>{Signals.trace('clear');slots.fill(null);active=0;updateDraft()};
 const order=[...DATA.order].sort((a,b)=>Number(DATA.exclude.includes(a))-Number(DATA.exclude.includes(b)));
+const draftOrder=order.filter(id=>!DATA.exclude.includes(id));
 function nameOf(id){return id==='meursault'?'默尔索':DATA.roster[id].name}
 function choose(i){
-  cursor=i;slots[active]=order[i];
+  cursor=Math.max(0,draftOrder.indexOf(order[i]));slots[active]=order[i];
   Signals.trace('pick',{mode:chain?'chain':mode.id,ids:[DATA.order.indexOf(order[i])]});
   const next=slots.indexOf(null,active+1);
   active=next>=0?next:slots.includes(null)?slots.indexOf(null):(active+1)%slots.length;
   updateDraft();
 }
-order.forEach((id,i)=>{
+draftOrder.forEach((id,i)=>{
   const c=DATA.roster[id],btn=document.createElement('button');
   btn.className='person';btn.dataset.id=id;btn.title=c.name+' · '+c.identity;
   btn.innerHTML='<img alt="" loading="lazy" src="'+face(id)+'"><span class="caption"><strong>'+nameOf(id)+'</strong><span class="sub">'+c.identity+'</span></span><em></em>';
-  btn.onclick=()=>choose(i);$('roster').append(btn);
+  btn.onclick=()=>choose(order.indexOf(id));$('roster').append(btn);
 });
 function updateDraft(){
   [...$('roster').children].forEach((btn,i)=>{
-    const n=slots.filter(x=>x===order[i]).length;
+    const n=slots.filter(x=>x===draftOrder[i]).length;
     btn.classList.toggle('picked',n>0);
     const badge=btn.querySelector('em');
-    badge.textContent=(DATA.exclude.includes(order[i])?'测试 ':'')+(n?'×'+n:'');
+    badge.textContent=n?'×'+n:'';
     badge.hidden=!badge.textContent;
   });
   $('teams').replaceChildren();
@@ -232,8 +233,28 @@ $('random').onclick=async()=>{
   slots=JSON.parse(Engine.api.shuffle(JSON.stringify(slots)));updateDraft();
   Signals.trace('random',{mode:chain?'chain':mode.id,ids:slots.map(id=>DATA.order.indexOf(id))});
 };
+// Only a fixed category leaves the browser. Never transmit the exception text.
+function loadReason(err){
+  const root=err?.cause?.cause||err?.cause||err;
+  const msg=String(root?.message||root||'');
+  const http=/HTTP (\d{3})/.exec(msg)?.[1];
+  if(http)return http==='404'?'missing':http==='429'?'limited':http[0]==='5'?'server':'http';
+  if(root?.name==='QuotaExceededError')return 'quota';
+  if(root?.name==='SecurityError'||root?.name==='NotAllowedError')return 'denied';
+  if(/校验|不完整|空文件|offset is out of bounds/i.test(msg))return 'integrity';
+  if(/out of memory|allocation failed|array buffer allocation|memory access out of bounds/i.test(msg))return 'memory';
+  if(/is not a function|is not defined|unsupported|not supported|undefined .*digest/i.test(msg))return 'compat';
+  if(root?.name==='TimeoutError'||root?.name==='AbortError'||/超时|timed out/i.test(msg))return 'timeout';
+  if(loadStage==='decode'||root?.name==='EncodingError')return 'decode';
+  if(navigator.onLine===false)return 'offline';
+  if(/fetch|network|load failed|connection/i.test(msg))return 'network';
+  return 'unknown';
+}
 function failed(err){
-  if(loadTime!==null)recordPlay('fail');
+  if(loadTime!==null){
+    recordPlay('fail',{reason:loadReason(err),q:Units.level});
+    Units.cancel();
+  }
   else if(view==='battle'){Desk.finish(false);recordPlay('crash')}
   loadTime=null;
   console.error(err||'runtime unavailable');
@@ -337,7 +358,7 @@ world.reset_match()`);
   finally{restart?.reports?.destroy();if(!signal.aborted)clearSlow()}
 }
 $('start').onclick=()=>start();
-$('rateBtn').onclick=()=>{rate=rate===4?.5:rate*2;$('rateBtn').textContent=rate+'×'};
+$('rateBtn').onclick=()=>{rate=rate===4?.5:rate*2;webHost.dawn?.pause(paused);$('rateBtn').textContent=rate+'×'};
 const held=new Set();
 function move(){
   const axis=(a,b)=>Number(held.has(a))-Number(held.has(b));
@@ -385,7 +406,7 @@ function loop(t){
   }catch(e){failed(e)}
 }
 function setPause(on){
-  releaseKeys();Desk.pause(on);paused=on;elapsedStamp=last=stamp=performance.now();accumulator=frames=0;
+  releaseKeys();Desk.pause(on);paused=on;webHost.dawn?.pause(on);elapsedStamp=last=stamp=performance.now();accumulator=frames=0;
   $('pauseOverlay').hidden=!on;$('pause').textContent=on?'继续':'暂停';
   if(on){$('skillBar').hidden=true;AudioBus.ctx?.suspend().catch(console.warn)}
   else{AudioBus.unlock();if(Desk.manual&&!special?.preview&&!special?.cup)$('skillBar').hidden=false}
@@ -518,13 +539,13 @@ window.addEventListener('keydown',e=>{
     if(k.startsWith('Arrow')){
       e.preventDefault();
       const cols=getComputedStyle($('roster')).gridTemplateColumns.split(' ').length;
-      cursor=(cursor+({ArrowRight:1,ArrowLeft:-1,ArrowDown:cols,ArrowUp:-cols}[k])+order.length)%order.length;
+      cursor=(cursor+({ArrowRight:1,ArrowLeft:-1,ArrowDown:cols,ArrowUp:-cols}[k])+draftOrder.length)%draftOrder.length;
       $('roster').children[cursor].focus();
     }
     if(k==='Enter'&&!e.repeat&&(e.target===document.body||e.target.closest('#roster'))){
       e.preventDefault();
       if(!slots.includes(null))start();
-      else choose(e.target.closest('.person')?order.indexOf(e.target.closest('.person').dataset.id):cursor);
+      else choose(order.indexOf(e.target.closest('.person')?.dataset.id??draftOrder[cursor]));
     }
   }
 },true);
