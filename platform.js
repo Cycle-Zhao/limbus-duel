@@ -536,7 +536,6 @@ def _reset_visuals():
     this.stats.prepare=Math.round(performance.now()-t);
   },
   tick(count,fps,elapsed=0){
-    this.dawnPace=elapsed>.05 ? .05/elapsed : 1;
     this.composed=false;
     const winner=this.api.frame(count,fps,elapsed);
     if(this.composed)return winner;
@@ -552,7 +551,6 @@ def _reset_visuals():
     return winner;
   },
   finish(){
-    this.dawnPace=1;
     webHost.dawn?.reset();
     Desk.shards.clear();
     this.py.runPython('_reset_visuals()');

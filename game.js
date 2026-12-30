@@ -358,7 +358,7 @@ world.reset_match()`);
   finally{restart?.reports?.destroy();if(!signal.aborted)clearSlow()}
 }
 $('start').onclick=()=>start();
-$('rateBtn').onclick=()=>{rate=rate===4?.5:rate*2;webHost.dawn?.pause(paused);$('rateBtn').textContent=rate+'×'};
+$('rateBtn').onclick=()=>{rate=rate===4?.5:rate*2;$('rateBtn').textContent=rate+'×'};
 const held=new Set();
 function move(){
   const axis=(a,b)=>Number(held.has(a))-Number(held.has(b));
@@ -406,7 +406,7 @@ function loop(t){
   }catch(e){failed(e)}
 }
 function setPause(on){
-  releaseKeys();Desk.pause(on);paused=on;webHost.dawn?.pause(on);elapsedStamp=last=stamp=performance.now();accumulator=frames=0;
+  releaseKeys();Desk.pause(on);paused=on;elapsedStamp=last=stamp=performance.now();accumulator=frames=0;
   $('pauseOverlay').hidden=!on;$('pause').textContent=on?'继续':'暂停';
   if(on){$('skillBar').hidden=true;AudioBus.ctx?.suspend().catch(console.warn)}
   else{AudioBus.unlock();if(Desk.manual&&!special?.preview&&!special?.cup)$('skillBar').hidden=false}
