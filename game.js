@@ -250,12 +250,22 @@ function loadReason(err){
   if(/fetch|network|load failed|connection/i.test(msg))return 'network';
   return 'unknown';
 }
+// Only fixed codes leave the device. Never send messages, stacks or URLs.
+function crashInfo(err){
+  const text=String(err?.stack||'')+'\n'+String(err||'');
+  const code=/pose_index/.test(text)?'pose':/out of memory|allocation failed|memory access out of bounds/i.test(text)?'memory':
+    /AttributeError/.test(text)?'attribute':/IndexError|KeyError/.test(text)?'lookup':
+    /TypeError/.test(text)?'type':/ValueError|RangeError/.test(text)?'value':
+    /PythonError|Traceback/.test(text)?'python':'other';
+  const loc=[...text.matchAll(/File "(?:[^"\n]*\/)?game\/(index_yisang|entities|dawn|wax|scene|combat|parallel_shows|effects|ui)\.py", line (\d{1,5})/g)].at(-1);
+  return loc?{fault:code,site:loc[1],lineNo:Number(loc[2])}:{fault:code};
+}
 function failed(err){
   if(loadTime!==null){
     recordPlay('fail',{reason:loadReason(err),q:Units.level});
     Units.cancel();
   }
-  else if(view==='battle'){Desk.finish(false);recordPlay('crash')}
+  else if(view==='battle'){const info=crashInfo(err);Desk.finish(false);recordPlay('crash',info)}
   loadTime=null;
   console.error(err||'runtime unavailable');
   if(Engine.api.teardown)Engine.finish();
