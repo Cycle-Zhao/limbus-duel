@@ -22,7 +22,7 @@ const Desk=(()=>{
   function empty(){
     return {version:1,games:0,finished:0,ms:0,best:0,streak:0,peak:0,roster:{},history:[],favorites:[]};
   }
-  function lineup(){return {mode:mode.id,size,chain,ids:[...slots]}}
+  function lineup(){return {mode:mode.id,size,chain,fast_idle:idleButton.checked,ids:[...slots]}}
   function validLine(x){
     const m=DATA.modes.find(i=>i.id===x.mode);
     if(!m||typeof x.chain!=='boolean'||(x.chain&&m.id!=='duel'))return false;
@@ -48,14 +48,14 @@ const Desk=(()=>{
   function restore(x){
     if(view==='draft'&&slots.some(Boolean)&&!confirm('用记录中的阵容替换当前选择？'))return;
     dialog.close();highlight(DATA.modes.findIndex(m=>m.id===x.mode));enter();
-    resize(x.size,x.chain);slots=[...x.ids];active=0;updateDraft();
+    setFastIdle(x.fast_idle===true);resize(x.size,x.chain);slots=[...x.ids];active=0;updateDraft();
   }
   function list(items,favs){
     if(!items.length)put(body,'p',favs?'选好完整阵容后，在选人页点「☆ 阵容」收藏。':'完成一场对战后，这里会出现记录。');
     for(const [i,x] of items.entries()){
       const row=put(body,'div','','archiveRow'),info=put(row,'div');
       const title=x.chain?'连续单挑':DATA.modes.find(m=>m.id===x.mode).name;
-      put(info,'b',title+(favs?'':'　'+({A:'A 方胜',B:'B 方胜',D:'平局',X:'未结算'})[x.side]));
+      put(info,'b',title+(x.fast_idle===true?' · 移速×1.2':'')+(favs?'':'　'+({A:'A 方胜',B:'B 方胜',D:'平局',X:'未结算'})[x.side]));
       const line=put(info,'div','','miniTeams');
       x.ids.forEach((id,j)=>{if(j===(x.chain?1:x.size))put(line,'b','VS');portrait(line,id)});
       if(!favs)put(info,'span',new Date(x.ts).toLocaleString('zh-CN')+' · '+clock(x.ms));
@@ -94,7 +94,7 @@ const Desk=(()=>{
           p.favorites.unshift(line);save();archive(2);
         });
         if(slots.includes(null)){add.disabled=true;add.textContent='请先补满阵容'}
-        else if(p.favorites.some(x=>x.mode===line.mode&&x.chain===line.chain&&x.ids.join()===line.ids.join())){add.disabled=true;add.textContent='当前阵容已收藏'}
+        else if(p.favorites.some(x=>x.mode===line.mode&&(x.fast_idle===true)===line.fast_idle&&x.chain===line.chain&&x.ids.join()===line.ids.join())){add.disabled=true;add.textContent='当前阵容已收藏'}
       }
       list(p.favorites,true);
     }
