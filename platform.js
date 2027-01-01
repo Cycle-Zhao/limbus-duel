@@ -21,7 +21,7 @@ async function readPack(key) {
   return entries;
 }
 const AudioBus = {
-  ctx:null, muted:false, buffers:new Map(), channels:Array(32).fill(null), started:0, errors:[], player:null,
+  ctx:null, muted:false, buffers:new Map(), channels:Array(64).fill(null), started:0, errors:[], player:null,
   unlock(){
     if(!this.ctx && window.AudioContext){
       this.ctx=new AudioContext({sampleRate:48000});
@@ -41,22 +41,42 @@ const AudioBus = {
     try{const clip=await this.ctx.decodeAudioData(bytes.buffer);if(current())this.buffers.set(name,clip)}
     catch(e){this.errors.push(name);console.warn('无法解码',name,e)}
   },
-  stop(i){
-    const item=this.channels[i];
-    if(item){this.channels[i]=null;item.src.stop();item.gain.disconnect()}
+  slot(priority){
+    let best=-1;
+    for(let i=0;i<this.channels.length;i++){
+      const entry=this.channels[i];
+      if(!entry)return i;
+      if(entry.priority>priority)continue;
+      const old=this.channels[best];
+      if(!old||entry.priority<old.priority||
+         (entry.priority===old.priority&&entry.serial<old.serial))best=i;
+    }
+    return best;
+  },
+  stop(i,serial){
+    const entry=this.channels[i];
+    if(entry&&(serial===undefined||entry.serial===serial))entry.release(true);
   },
   halt(){this.channels.forEach((v,i)=>this.stop(i))},
-  play(i,name,volume=1){
-    this.stop(i);
+  play(i,name,volume=1,priority=0,done=null){
     const clip=this.buffers.get(name);
-    if(!clip)return;
+    if(!clip||!Number.isInteger(i)||i<0||i>=this.channels.length)return 0;
+    this.stop(i);
     const ctx=this.ctx,src=ctx.createBufferSource(),gain=ctx.createGain();
     gain.gain.value=Math.max(0,Math.min(1,volume));
     src.buffer=clip;src.connect(gain).connect(this.master);
-    const entry={src,gain,end:ctx.currentTime+clip.duration};
+    const entry={src,gain,priority,serial:++this.started,release:stop=>{
+      if(this.channels[i]!==entry)return;
+      this.channels[i]=null;
+      src.onended=null;
+      if(stop)src.stop();
+      src.disconnect();gain.disconnect();
+      done?.();
+    }};
     this.channels[i]=entry;
-    src.onended=()=>{if(this.channels[i]===entry)this.channels[i]=null;gain.disconnect()};
-    src.start();this.started++;
+    src.onended=()=>entry.release(false);
+    try{src.start()}catch(e){entry.release(false);throw e}
+    return entry.serial;
   }
 };
 const measure=document.createElement('canvas').getContext('2d',{willReadFrequently:true});
@@ -65,6 +85,24 @@ window.webHost={
   dawn:null,
   // pygame-ce BLEND_RGB_MULT with equal channel factors. RGBX and BGRA
   // share the same lanes. Preserve alpha and avoid copying the stage.
+  // Match pygame RGB_MULT (ceil / 256), then RGB_ADD, without copying
+  // the frame across the WASM boundary. Reuse three 256-entry tables.
+  redTint(address,count,dark,r,g,b,add,bgra,transparent){
+    const mem=Engine.py._module.HEAPU32;
+    const lut=this.tintTable??=new Uint32Array(768);
+    const rs=bgra?16:0,bs=16-rs;
+    for(let i=0;i<256;i++){
+      const c=(i*dark+255)>>>8;
+      lut[i]=Math.min(255,((c*r+255)>>>8)+add)<<rs;
+      lut[i+256]=((c*g+255)>>>8)<<8;
+      lut[i+512]=((c*b+255)>>>8)<<bs;
+    }
+    for(let j=address>>>2,end=j+count;j<end;j++){
+      const c=mem[j];
+      if(transparent&&!(c>>>24))continue;
+      mem[j]=(c&0xff000000)|lut[(c>>>rs)&255]|lut[256+((c>>>8)&255)]|lut[512+((c>>>bs)&255)];
+    }
+  },
   dawnShade(address,count,k){
     const pixels=Engine.py._module.HEAPU32;
     for(let i=address>>>2,end=i+count;i<end;i++){
@@ -189,16 +227,12 @@ window.webHost={
     measure.fillText(text,1,h/2+0.6);
     return new Uint8Array(measure.getImageData(0,0,w,h).data.buffer);
   },
-  channel(force){
-    const c=AudioBus.channels;
-    const i=c.indexOf(null);
-    if(i>=0||!force)return i;
-    return c.reduce((a,b,j)=>b.end<c[a].end?j:a,0);
-  },
-  busy:i=>!!AudioBus.channels[i],
-  stop:i=>AudioBus.stop(i),
-  play:(i,name,volume)=>AudioBus.play(i,name,volume),
-  volume(i,v){const c=AudioBus.channels[i];if(c)c.gain.gain.value=Math.max(0,Math.min(1,v))}
+  channelCount:AudioBus.channels.length,
+  channel:(force,priority)=>force?AudioBus.slot(priority):AudioBus.channels.indexOf(null),
+  busy:(i,serial)=>!!serial&&AudioBus.channels[i]?.serial===serial,
+  stop:(i,serial)=>AudioBus.stop(i,serial),
+  play:(i,name,volume,priority)=>AudioBus.play(i,name,volume,priority),
+  volume(i,v,serial){const c=AudioBus.channels[i];if(c&&c.serial===serial)c.gain.gain.value=Math.max(0,Math.min(1,v))}
 };
 const Engine={
   py:null, api:{}, packs:new Map(), stats:{}, screen:null,
